@@ -1,0 +1,309 @@
+import 'package:flutter/material.dart';
+import '../models/paper.dart';
+import '../services/api_service.dart';
+
+class PaperDetailsView extends StatefulWidget {
+  final int paperId;
+  final Paper? initialPaper;
+
+  const PaperDetailsView({
+    super.key,
+    required this.paperId,
+    this.initialPaper,
+  });
+
+  @override
+  State<PaperDetailsView> createState() => _PaperDetailsViewState();
+}
+
+class _PaperDetailsViewState extends State<PaperDetailsView> {
+  final ApiService _apiService = ApiService();
+  late Future<Paper> _paperFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPaper();
+  }
+
+  void _loadPaper() {
+    setState(() {
+      _paperFuture = _apiService.fetchPaperDetails(widget.paperId);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Paper Details'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Reload Paper Details',
+            onPressed: _loadPaper,
+          ),
+        ],
+      ),
+      body: FutureBuilder<Paper>(
+        future: _paperFuture,
+        initialData: widget.initialPaper,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting && widget.initialPaper == null) {
+            return const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text('Loading paper metadata...'),
+                ],
+              ),
+            );
+          }
+
+          if (snapshot.hasError && widget.initialPaper == null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.error_outline, size: 48, color: theme.colorScheme.error),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Failed to Load Paper',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.error,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _loadPaper,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final paper = snapshot.data ?? widget.initialPaper!;
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Paper Title
+                Text(
+                  paper.title,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    height: 1.3,
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Authors Section
+                if (paper.authors != null && paper.authors!.isNotEmpty) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.people_outline, size: 20, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          paper.authors!,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w500,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                // Metadata Chips / Badges
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    if (paper.publicationYear != null)
+                      _buildMetaChip(
+                        icon: Icons.calendar_today_outlined,
+                        label: 'Year: ${paper.publicationYear}',
+                        theme: theme,
+                      ),
+                    if (paper.venue != null && paper.venue!.isNotEmpty)
+                      _buildMetaChip(
+                        icon: Icons.school_outlined,
+                        label: paper.venue!,
+                        theme: theme,
+                      ),
+                    if (paper.doi != null && paper.doi!.isNotEmpty)
+                      _buildMetaChip(
+                        icon: Icons.fingerprint,
+                        label: 'DOI: ${paper.doi}',
+                        theme: theme,
+                      ),
+                  ],
+                ),
+
+                const SizedBox(height: 24),
+                const Divider(),
+                const SizedBox(height: 16),
+
+                // Abstract Card
+                Text(
+                  'Abstract',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  elevation: 0,
+                  color: theme.colorScheme.surfaceContainerHighest.withAlpha(40),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: theme.dividerColor.withAlpha(50)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18.0),
+                    child: Text(
+                      paper.abstractText ?? 'No abstract provided for this paper.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        height: 1.6,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
+                // Keywords Section
+                if (paper.keywordList.isNotEmpty) ...[
+                  Text(
+                    'Keywords',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: paper.keywordList.map((kw) {
+                      return Chip(
+                        label: Text(kw),
+                        avatar: const Icon(Icons.tag, size: 14),
+                        backgroundColor: theme.colorScheme.surfaceContainerHighest.withAlpha(60),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 24),
+                ],
+
+                // URL & External Resource Section
+                if (paper.url != null && paper.url!.isNotEmpty) ...[
+                  Text(
+                    'Source URL',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: theme.dividerColor.withAlpha(50)),
+                    ),
+                    child: ListTile(
+                      leading: Icon(Icons.link, color: theme.colorScheme.primary),
+                      title: Text(
+                        paper.url!,
+                        style: TextStyle(
+                          color: theme.colorScheme.primary,
+                          decoration: TextDecoration.underline,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.open_in_new, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                ],
+
+                // Database Record Info
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: theme.dividerColor.withAlpha(40)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.storage, size: 16, color: theme.colorScheme.outline),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Database Record ID: #${paper.id}',
+                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMetaChip({
+    required IconData icon,
+    required String label,
+    required ThemeData theme,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withAlpha(70),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.dividerColor.withAlpha(40)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: theme.colorScheme.primary),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}
