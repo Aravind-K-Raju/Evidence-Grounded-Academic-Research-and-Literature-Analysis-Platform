@@ -4,13 +4,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.core.config import DEFAULT_EMBEDDING_DIM, DEFAULT_EMBEDDING_MODEL_NAME
 from app.services.corpus_embeddings import (
     validate_corpus_embeddings,
     save_corpus_embedding_artifacts,
     load_corpus_embedding_artifacts
 )
 
-def create_synthetic_embeddings(n: int = 5, dim: int = 384):
+def create_synthetic_embeddings(n: int = 5, dim: int = DEFAULT_EMBEDDING_DIM):
     rng = np.random.default_rng(42)
     raw = rng.standard_normal((n, dim)).astype(np.float32)
     # L2 normalize
@@ -18,9 +19,9 @@ def create_synthetic_embeddings(n: int = 5, dim: int = 384):
     normalized = raw / norms
     return normalized
 
-def create_synthetic_metadata(n: int = 5, dim: int = 384):
+def create_synthetic_metadata(n: int = 5, dim: int = DEFAULT_EMBEDDING_DIM):
     return {
-        "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+        "model_name": DEFAULT_EMBEDDING_MODEL_NAME,
         "embedding_dim": dim,
         "normalization": "L2",
         "dtype": "float32",
@@ -31,19 +32,19 @@ def create_synthetic_metadata(n: int = 5, dim: int = 384):
     }
 
 def test_validate_corpus_embeddings_valid():
-    emb = create_synthetic_embeddings(n=10, dim=384)
-    meta = create_synthetic_metadata(n=10, dim=384)
+    emb = create_synthetic_embeddings(n=10, dim=DEFAULT_EMBEDDING_DIM)
+    meta = create_synthetic_metadata(n=10, dim=DEFAULT_EMBEDDING_DIM)
 
-    diag = validate_corpus_embeddings(emb, meta, expected_count=10, expected_dim=384)
+    diag = validate_corpus_embeddings(emb, meta, expected_count=10, expected_dim=DEFAULT_EMBEDDING_DIM)
     assert diag["paper_count"] == 10
-    assert diag["embedding_dim"] == 384
+    assert diag["embedding_dim"] == DEFAULT_EMBEDDING_DIM
     assert diag["dtype"] == "float32"
     assert pytest.approx(diag["norm_mean"], 1e-4) == 1.0
     assert diag["is_valid"] is True
 
 def test_validate_corpus_embeddings_dtype_mismatch():
-    emb = create_synthetic_embeddings(n=5, dim=384).astype(np.float64)
-    meta = create_synthetic_metadata(n=5, dim=384)
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_EMBEDDING_DIM).astype(np.float64)
+    meta = create_synthetic_metadata(n=5, dim=DEFAULT_EMBEDDING_DIM)
 
     with pytest.raises(ValueError, match="Expected dtype float32"):
         validate_corpus_embeddings(emb, meta)
@@ -52,13 +53,13 @@ def test_validate_corpus_embeddings_dim_mismatch():
     emb = create_synthetic_embeddings(n=5, dim=128)
     meta = create_synthetic_metadata(n=5, dim=128)
 
-    with pytest.raises(ValueError, match="Expected embedding dimension 384"):
-        validate_corpus_embeddings(emb, meta, expected_dim=384)
+    with pytest.raises(ValueError, match=f"Expected embedding dimension {DEFAULT_EMBEDDING_DIM}"):
+        validate_corpus_embeddings(emb, meta, expected_dim=DEFAULT_EMBEDDING_DIM)
 
 def test_validate_corpus_embeddings_nan_inf_detection():
-    emb = create_synthetic_embeddings(n=5, dim=384)
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_EMBEDDING_DIM)
     emb[2, 10] = np.nan
-    meta = create_synthetic_metadata(n=5, dim=384)
+    meta = create_synthetic_metadata(n=5, dim=DEFAULT_EMBEDDING_DIM)
 
     with pytest.raises(ValueError, match="Embedding matrix contains non-finite values"):
         validate_corpus_embeddings(emb, meta)
@@ -68,25 +69,25 @@ def test_validate_corpus_embeddings_nan_inf_detection():
         validate_corpus_embeddings(emb, meta)
 
 def test_validate_corpus_embeddings_unnormalized():
-    emb = create_synthetic_embeddings(n=5, dim=384)
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_EMBEDDING_DIM)
     emb[0] = emb[0] * 2.5  # break normalization
-    meta = create_synthetic_metadata(n=5, dim=384)
+    meta = create_synthetic_metadata(n=5, dim=DEFAULT_EMBEDDING_DIM)
 
     with pytest.raises(ValueError, match="Embeddings are not properly L2-normalized"):
         validate_corpus_embeddings(emb, meta)
 
 def test_validate_corpus_embeddings_row_metadata_mismatch():
-    emb = create_synthetic_embeddings(n=5, dim=384)
-    meta = create_synthetic_metadata(n=4, dim=384)  # 4 paper IDs vs 5 rows
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_EMBEDDING_DIM)
+    meta = create_synthetic_metadata(n=4, dim=DEFAULT_EMBEDDING_DIM)  # 4 paper IDs vs 5 rows
 
     with pytest.raises(ValueError, match="Row count mismatch"):
         validate_corpus_embeddings(emb, meta)
 
 def test_validate_corpus_embeddings_duplicate_paper_ids():
-    emb = create_synthetic_embeddings(n=4, dim=384)
+    emb = create_synthetic_embeddings(n=4, dim=DEFAULT_EMBEDDING_DIM)
     meta = {
-        "model_name": "sentence-transformers/all-MiniLM-L6-v2",
-        "embedding_dim": 384,
+        "model_name": DEFAULT_EMBEDDING_MODEL_NAME,
+        "embedding_dim": DEFAULT_EMBEDDING_DIM,
         "normalization": "L2",
         "dtype": "float32",
         "paper_count": 4,
@@ -97,8 +98,8 @@ def test_validate_corpus_embeddings_duplicate_paper_ids():
         validate_corpus_embeddings(emb, meta)
 
 def test_save_and_load_artifacts_with_overwrite_protection():
-    emb = create_synthetic_embeddings(n=3, dim=384)
-    meta = create_synthetic_metadata(n=3, dim=384)
+    emb = create_synthetic_embeddings(n=3, dim=DEFAULT_EMBEDDING_DIM)
+    meta = create_synthetic_metadata(n=3, dim=DEFAULT_EMBEDDING_DIM)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         emb_path = Path(tmpdir) / "test_embeddings.npy"

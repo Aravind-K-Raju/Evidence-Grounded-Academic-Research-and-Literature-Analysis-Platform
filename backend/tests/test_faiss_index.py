@@ -13,45 +13,45 @@ from app.services.faiss_index import (
     map_faiss_results
 )
 
-def create_synthetic_embeddings(n: int = 10, dim: int = 384) -> np.ndarray:
+def create_synthetic_embeddings(n: int = 10, dim: int = DEFAULT_INDEX_DIM) -> np.ndarray:
     rng = np.random.default_rng(42)
     raw = rng.standard_normal((n, dim)).astype(np.float32)
     norms = np.linalg.norm(raw, axis=1, keepdims=True)
     return raw / norms
 
 def test_build_faiss_index_structure():
-    emb = create_synthetic_embeddings(n=8, dim=384)
-    index = build_faiss_index(emb, validate=True, expected_dim=384)
+    emb = create_synthetic_embeddings(n=8, dim=DEFAULT_INDEX_DIM)
+    index = build_faiss_index(emb, validate=True, expected_dim=DEFAULT_INDEX_DIM)
 
     assert isinstance(index, faiss.IndexFlatIP)
-    assert index.d == 384
+    assert index.d == DEFAULT_INDEX_DIM
     assert index.ntotal == 8
     assert index.is_trained is True
 
 def test_build_faiss_index_dimension_mismatch():
     emb = create_synthetic_embeddings(n=5, dim=128)
-    with pytest.raises(ValueError, match="Expected embedding dimension 384"):
-        build_faiss_index(emb, validate=True, expected_dim=384)
+    with pytest.raises(ValueError, match=f"Expected embedding dimension {DEFAULT_INDEX_DIM}"):
+        build_faiss_index(emb, validate=True, expected_dim=DEFAULT_INDEX_DIM)
 
 def test_build_faiss_index_non_float32():
-    emb = create_synthetic_embeddings(n=5, dim=384).astype(np.float64)
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_INDEX_DIM).astype(np.float64)
     with pytest.raises(ValueError, match="Expected dtype float32"):
-        build_faiss_index(emb, validate=False, expected_dim=384)
+        build_faiss_index(emb, validate=False, expected_dim=DEFAULT_INDEX_DIM)
 
 def test_build_faiss_index_non_finite():
-    emb = create_synthetic_embeddings(n=5, dim=384)
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_INDEX_DIM)
     emb[1, 5] = np.nan
     with pytest.raises(ValueError, match="Embedding matrix contains non-finite values"):
         build_faiss_index(emb, validate=False)
 
 def test_build_faiss_index_unnormalized():
-    emb = create_synthetic_embeddings(n=5, dim=384)
+    emb = create_synthetic_embeddings(n=5, dim=DEFAULT_INDEX_DIM)
     emb[0] = emb[0] * 3.0
     with pytest.raises(ValueError, match="Embeddings are not properly L2-normalized"):
         build_faiss_index(emb, validate=True)
 
 def test_save_and_load_faiss_index_with_overwrite_protection():
-    emb = create_synthetic_embeddings(n=6, dim=384)
+    emb = create_synthetic_embeddings(n=6, dim=DEFAULT_INDEX_DIM)
     index = build_faiss_index(emb)
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -69,12 +69,12 @@ def test_save_and_load_faiss_index_with_overwrite_protection():
         save_faiss_index(index, index_path, overwrite=True)
 
         # Load index
-        loaded = load_faiss_index(index_path, expected_dim=384, expected_ntotal=6)
-        assert loaded.d == 384
+        loaded = load_faiss_index(index_path, expected_dim=DEFAULT_INDEX_DIM, expected_ntotal=6)
+        assert loaded.d == DEFAULT_INDEX_DIM
         assert loaded.ntotal == 6
 
 def test_search_faiss_index_and_mapping():
-    emb = create_synthetic_embeddings(n=10, dim=384)
+    emb = create_synthetic_embeddings(n=10, dim=DEFAULT_INDEX_DIM)
     index = build_faiss_index(emb)
     paper_ids = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
 

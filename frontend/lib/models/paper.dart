@@ -12,6 +12,7 @@ class Paper {
   final double? relevanceScore;
   final double? semanticScore;
   final double? hybridScore;
+  final double? rerankerScore;
   final int? lexicalRank;
   final int? semanticRank;
   final String? abstractSnippet;
@@ -30,6 +31,7 @@ class Paper {
     this.relevanceScore,
     this.semanticScore,
     this.hybridScore,
+    this.rerankerScore,
     this.lexicalRank,
     this.semanticRank,
     this.abstractSnippet,
@@ -50,6 +52,7 @@ class Paper {
       relevanceScore: json['relevance_score'] != null ? (json['relevance_score'] as num).toDouble() : null,
       semanticScore: json['semantic_score'] != null ? (json['semantic_score'] as num).toDouble() : null,
       hybridScore: json['hybrid_score'] != null ? (json['hybrid_score'] as num).toDouble() : null,
+      rerankerScore: json['reranker_score'] != null ? (json['reranker_score'] as num).toDouble() : null,
       lexicalRank: json['lexical_rank'] != null ? (json['lexical_rank'] as num).toInt() : null,
       semanticRank: json['semantic_rank'] != null ? (json['semantic_rank'] as num).toInt() : null,
       abstractSnippet: json['abstract_snippet'] as String?,

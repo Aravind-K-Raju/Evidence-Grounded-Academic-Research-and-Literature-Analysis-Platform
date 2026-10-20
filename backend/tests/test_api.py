@@ -224,12 +224,15 @@ def test_search_papers_hybrid_mode_graph_query():
 
     scores = [p["hybrid_score"] for p in data["papers"]]
     assert all(s is not None and s > 0 for s in scores)
-    assert scores == sorted(scores, reverse=True)
+    reranker_scores = [p["reranker_score"] for p in data["papers"]]
+    assert all(s is not None for s in reranker_scores)
+    assert reranker_scores == sorted(reranker_scores, reverse=True)
 
     for p in data["papers"]:
         assert p["id"] is not None
         assert p["title"] is not None
         assert p["hybrid_score"] is not None
+        assert p["reranker_score"] is not None
         assert p["lexical_rank"] is not None or p["semantic_rank"] is not None
 
         # Verify RRF formula integrity from API response
@@ -258,7 +261,9 @@ def test_search_papers_hybrid_mode_medical_query():
 
     scores = [p["hybrid_score"] for p in data["papers"]]
     assert all(s is not None and s > 0 for s in scores)
-    assert scores == sorted(scores, reverse=True)
+    reranker_scores = [p["reranker_score"] for p in data["papers"]]
+    assert all(s is not None for s in reranker_scores)
+    assert reranker_scores == sorted(reranker_scores, reverse=True)
 
 def test_openapi_schema_contains_three_modes():
     # TEST J: OpenAPI schema naturally documents lexical, semantic, hybrid

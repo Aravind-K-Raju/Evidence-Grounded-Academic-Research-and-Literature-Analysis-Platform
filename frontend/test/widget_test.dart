@@ -291,7 +291,7 @@ void main() {
     expect(paper.semanticRank, isNull);
   });
 
-  testWidgets('ResultsView renders hybrid mode badges, formatted hybrid score, and contributing ranks', (WidgetTester tester) async {
+  testWidgets('ResultsView renders hybrid mode with reranker score and ranks', (WidgetTester tester) async {
     final mockHybridResponse = SearchResultResponse(
       query: 'graph neural networks',
       inputType: 'single_line',
@@ -304,6 +304,7 @@ void main() {
           title: 'Graph Neural Networks Study',
           authors: 'Author X',
           hybridScore: 0.0327868852,
+          rerankerScore: 2.4512,
           lexicalRank: 1,
           semanticRank: 1,
           abstractSnippet: 'Snippet text...',
@@ -319,14 +320,15 @@ void main() {
 
     // Verify mode badge in header
     expect(find.text('Hybrid Mode'), findsOneWidget);
-    // Verify hybrid score formatted to 6 decimal places
-    expect(find.text('Hybrid: 0.032787'), findsOneWidget);
-    // Verify contributing rank badges
+    // Verify reranker score formatted to 4 decimal places
+    expect(find.text('Rerank: 2.4512'), findsOneWidget);
+    // Verify RRF chip and contributing rank badges
+    expect(find.text('RRF: 0.032787'), findsOneWidget);
     expect(find.text('Lexical rank: 1'), findsOneWidget);
     expect(find.text('Semantic rank: 1'), findsOneWidget);
   });
 
-  testWidgets('ResultsView renders hybrid mode with null ranks safely', (WidgetTester tester) async {
+  testWidgets('ResultsView renders hybrid mode with null ranks and fallback RRF score safely', (WidgetTester tester) async {
     final mockHybridNullRankResponse = SearchResultResponse(
       query: 'medical imaging',
       inputType: 'single_line',
@@ -338,6 +340,7 @@ void main() {
           id: 501,
           title: 'Medical Image Study',
           hybridScore: 0.016129,
+          rerankerScore: null,
           lexicalRank: null,
           semanticRank: 2,
         )
@@ -351,23 +354,26 @@ void main() {
     );
 
     expect(find.text('Hybrid Mode'), findsOneWidget);
-    expect(find.text('Hybrid: 0.016129'), findsOneWidget);
+    expect(find.text('RRF: 0.016129'), findsOneWidget);
     expect(find.text('Lexical rank: —'), findsOneWidget);
     expect(find.text('Semantic rank: 2'), findsOneWidget);
   });
 
-  test('Hybrid score is strictly separated from semantic_score and relevance_score', () {
+  test('Reranker score, hybrid score, semantic score, and relevance score are strictly separated', () {
     final hybridJson = {
       'id': 777,
       'title': 'Hybrid Paper',
       'relevance_score': null,
       'semantic_score': null,
       'hybrid_score': 0.0327868852,
+      'reranker_score': 3.1415,
       'lexical_rank': 1,
       'semantic_rank': 2
     };
 
     final paper = Paper.fromJson(hybridJson);
+    expect(paper.rerankerScore, isNotNull);
+    expect(paper.rerankerScore, 3.1415);
     expect(paper.hybridScore, isNotNull);
     expect(paper.hybridScore, 0.0327868852);
     expect(paper.semanticScore, isNull);
@@ -379,6 +385,7 @@ void main() {
       'relevance_score': 0.75,
       'semantic_score': 0.75,
       'hybrid_score': null,
+      'reranker_score': null,
       'lexical_rank': null,
       'semantic_rank': null
     };
@@ -386,6 +393,7 @@ void main() {
     final semPaper = Paper.fromJson(semanticJson);
     expect(semPaper.semanticScore, isNotNull);
     expect(semPaper.semanticScore, 0.75);
+    expect(semPaper.rerankerScore, isNull);
     expect(semPaper.hybridScore, isNull);
     expect(semPaper.lexicalRank, isNull);
     expect(semPaper.semanticRank, isNull);

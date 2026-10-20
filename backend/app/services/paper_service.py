@@ -93,6 +93,7 @@ class PaperService:
                         hybrid_score=item.hybrid_score,
                         lexical_rank=item.lexical_rank,
                         semantic_rank=item.semantic_rank,
+                        reranker_score=item.reranker_score,
                         abstract_snippet=item.abstract_snippet
                     )
                 )

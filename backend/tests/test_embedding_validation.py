@@ -2,18 +2,20 @@ import numpy as np
 import pytest
 from sentence_transformers import SentenceTransformer
 
+from app.core.config import DEFAULT_EMBEDDING_MODEL_NAME, DEFAULT_EMBEDDING_DIM, BGE_QUERY_PREFIX
+
 @pytest.fixture(scope="module")
 def embedding_model():
-    return SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+    return SentenceTransformer(DEFAULT_EMBEDDING_MODEL_NAME)
 
 def test_semantic_embedding_dimensions(embedding_model):
-    test_text = "Sample research query for dimension verification"
+    test_text = f"{BGE_QUERY_PREFIX}Sample research query for dimension verification"
     embedding = embedding_model.encode(test_text, normalize_embeddings=True)
-    assert embedding.shape == (384,)
+    assert embedding.shape == (DEFAULT_EMBEDDING_DIM,)
     assert isinstance(embedding, np.ndarray)
 
 def test_semantic_group1_medical_image_classification(embedding_model):
-    text_a = "transformer models for medical image classification"
+    text_a = f"{BGE_QUERY_PREFIX}transformer models for medical image classification"
     text_b = "deep learning methods for classifying medical images using transformer architectures"
     text_c = "graph neural networks for molecular prediction"
 
@@ -23,11 +25,11 @@ def test_semantic_group1_medical_image_classification(embedding_model):
 
     # Relative ordering: A and B should be substantially more similar than A and C
     assert sim_ab > sim_ac
-    assert sim_ab > 0.6
-    assert sim_ac < 0.4
+    assert sim_ab > 0.70
+    assert (sim_ab - sim_ac) > 0.15
 
 def test_semantic_group2_medical_nlp(embedding_model):
-    text_a = "natural language processing for healthcare"
+    text_a = f"{BGE_QUERY_PREFIX}natural language processing for healthcare"
     text_b = "clinical NLP methods for processing medical text"
     text_c = "image segmentation using convolutional neural networks"
 
@@ -37,11 +39,11 @@ def test_semantic_group2_medical_nlp(embedding_model):
 
     # Relative ordering: A and B should be substantially more similar than A and C
     assert sim_ab > sim_ac
-    assert sim_ab > 0.6
-    assert sim_ac < 0.4
+    assert sim_ab > 0.70
+    assert (sim_ab - sim_ac) > 0.15
 
 def test_semantic_group3_graph_neural_networks(embedding_model):
-    text_a = "graph neural networks for node classification"
+    text_a = f"{BGE_QUERY_PREFIX}graph neural networks for node classification"
     text_b = "neural message passing methods for graph representation learning"
     text_c = "medical language models for clinical text"
 
@@ -51,8 +53,8 @@ def test_semantic_group3_graph_neural_networks(embedding_model):
 
     # Relative ordering: A and B should be substantially more similar than A and C
     assert sim_ab > sim_ac
-    assert sim_ab > 0.5
-    assert sim_ac < 0.4
+    assert sim_ab > 0.65
+    assert (sim_ab - sim_ac) > 0.15
 
 def test_semantic_paragraph_retrieval_ranking(embedding_model):
     paragraph = (
@@ -67,7 +69,7 @@ def test_semantic_paragraph_retrieval_ranking(embedding_model):
         "language models for healthcare text",                       # Partially related domain, different task
     ]
 
-    para_emb = embedding_model.encode([paragraph], normalize_embeddings=True)[0]
+    para_emb = embedding_model.encode([f"{BGE_QUERY_PREFIX}{paragraph}"], normalize_embeddings=True)[0]
     cand_embs = embedding_model.encode(candidates, normalize_embeddings=True)
 
     sims = [float(np.dot(para_emb, cand_emb)) for cand_emb in cand_embs]

@@ -147,8 +147,8 @@ def run_verify(
     assert emb_count == expected_count == index.ntotal, (
         f"Mismatch: embeddings ({emb_count}) != metadata ({expected_count}) != index ({index.ntotal})"
     )
-    assert emb_dim == index.d == 384, (
-        f"Dimension mismatch: embeddings ({emb_dim}) != index ({index.d})"
+    assert emb_dim == index.d == DEFAULT_INDEX_DIM, (
+        f"Dimension mismatch: embeddings ({emb_dim}) != index ({index.d}) != expected ({DEFAULT_INDEX_DIM})"
     )
 
     print("\nSTATUS: ARTIFACT INTEGRITY & ROW ALIGNMENT VERIFIED.")
@@ -166,7 +166,7 @@ def run_query_validation(
 
     index, metadata = run_verify(index_path=index_path, metadata_path=metadata_path)
     paper_ids = metadata.get("paper_ids", [])
-    model_name = metadata.get("model_name", "sentence-transformers/all-MiniLM-L6-v2")
+    model_name = metadata.get("model_name", "BAAI/bge-base-en-v1.5")
 
     print(f"\nLoading SentenceTransformer model '{model_name}' for query encoding...")
     model = SentenceTransformer(model_name)
@@ -176,8 +176,9 @@ def run_query_validation(
         for q_idx, query_text in enumerate(SANITY_TEST_QUERIES, start=1):
             print(f"\n{'='*20} QUERY {q_idx}: \"{query_text}\" {'='*20}")
             
-            # Encode query with L2-normalization
-            query_emb = model.encode(query_text, normalize_embeddings=True, convert_to_numpy=True).astype(np.float32)
+            # Encode query with L2-normalization (BGE prefix if applicable)
+            formatted_query = f"Represent this sentence for searching relevant passages: {query_text}" if "bge" in model_name.lower() else query_text
+            query_emb = model.encode(formatted_query, normalize_embeddings=True, convert_to_numpy=True).astype(np.float32)
             
             # Search FAISS index
             scores, indices = search_faiss_index(index=index, query_vector=query_emb, top_k=top_k)

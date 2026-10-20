@@ -206,7 +206,11 @@ class ResultsView extends StatelessWidget {
                       final score = paper.relevanceScore ?? 0.0;
                       final String scoreLabel;
                       if (isHybrid) {
-                        scoreLabel = 'Hybrid: ${(paper.hybridScore ?? 0.0).toStringAsFixed(6)}';
+                        if (paper.rerankerScore != null) {
+                          scoreLabel = 'Rerank: ${paper.rerankerScore!.toStringAsFixed(4)}';
+                        } else {
+                          scoreLabel = 'RRF: ${(paper.hybridScore ?? 0.0).toStringAsFixed(6)}';
+                        }
                       } else if (isSemantic) {
                         scoreLabel = 'Semantic: ${(paper.semanticScore ?? score).toStringAsFixed(4)}';
                       } else {
@@ -296,8 +300,25 @@ class ResultsView extends StatelessWidget {
 
                                 if (isHybrid) ...[
                                   const SizedBox(height: 8),
-                                  Row(
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
                                     children: [
+                                      if (paper.rerankerScore != null && paper.hybridScore != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: theme.colorScheme.surfaceContainerHighest.withAlpha(60),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            'RRF: ${paper.hybridScore!.toStringAsFixed(6)}',
+                                            style: theme.textTheme.labelSmall?.copyWith(
+                                              color: theme.colorScheme.outline,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                         decoration: BoxDecoration(
@@ -312,7 +333,6 @@ class ResultsView extends StatelessWidget {
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                         decoration: BoxDecoration(
