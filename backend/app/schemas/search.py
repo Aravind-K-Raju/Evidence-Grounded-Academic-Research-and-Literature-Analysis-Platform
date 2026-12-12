@@ -39,11 +39,18 @@ class SearchResponse(BaseModel):
 class SearchHistoryItem(BaseModel):
     id: int
     query: str
+    mode: Optional[str] = "lexical"
+    top_k: Optional[int] = 10
+    input_type: Optional[str] = "single_line"
     searched_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+from app.schemas.insights import ResearchInsightsResponse
 
 class DashboardResponse(BaseModel):
     total_papers: int
     total_searches: int
     recent_searches: List[SearchHistoryItem]
+    insights: Optional[ResearchInsightsResponse] = None
+

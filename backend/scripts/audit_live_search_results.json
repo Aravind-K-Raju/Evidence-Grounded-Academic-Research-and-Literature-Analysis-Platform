@@ -1,0 +1,82 @@
+[
+  {
+    "tag": "RAG",
+    "query": "Retrieval-Augmented Generation",
+    "returned_count": 5,
+    "usable_abstracts": 5,
+    "total_matching_catalog": 179643,
+    "valid_urls_count": 5,
+    "duplicates": [],
+    "malformed_metadata": [],
+    "sample_titles": [
+      "Active Retrieval Augmented Generation",
+      "Benchmarking Retrieval-Augmented Generation for Medicine",
+      "Benchmarking Large Language Models in Retrieval-Augmented Generation"
+    ],
+    "sample_urls": [
+      "https://doi.org/10.18653/v1/2023.emnlp-main.495",
+      "https://doi.org/10.18653/v1/2024.findings-acl.372",
+      "https://doi.org/10.1609/aaai.v38i16.29728"
+    ]
+  },
+  {
+    "tag": "LLMs",
+    "query": "Large Language Models",
+    "returned_count": 5,
+    "usable_abstracts": 5,
+    "total_matching_catalog": 4346250,
+    "valid_urls_count": 5,
+    "duplicates": [],
+    "malformed_metadata": [],
+    "sample_titles": [
+      "A Survey of Large Language Models",
+      "Emergent Abilities of Large Language Models",
+      "A Survey on Evaluation of Large Language Models"
+    ],
+    "sample_urls": [
+      "https://doi.org/10.1007/s11704-026-60308-3",
+      "http://arxiv.org/abs/2206.07682",
+      "https://doi.org/10.1145/3641289"
+    ]
+  },
+  {
+    "tag": "XAI",
+    "query": "Explainable Artificial Intelligence",
+    "returned_count": 5,
+    "usable_abstracts": 5,
+    "total_matching_catalog": 1317511,
+    "valid_urls_count": 5,
+    "duplicates": [],
+    "malformed_metadata": [],
+    "sample_titles": [
+      "Explainable artificial intelligence: A survey",
+      "XAI\u2014Explainable artificial intelligence",
+      "DARPA's Explainable Artificial Intelligence Program"
+    ],
+    "sample_urls": [
+      "https://doi.org/10.23919/mipro.2018.8400040",
+      "https://doi.org/10.1126/scirobotics.aay7120",
+      "https://doi.org/10.1609/aimag.v40i2.2850"
+    ]
+  },
+  {
+    "tag": "GNNs",
+    "query": "Graph Neural Networks",
+    "returned_count": 5,
+    "usable_abstracts": 5,
+    "total_matching_catalog": 893997,
+    "valid_urls_count": 5,
+    "duplicates": [],
+    "malformed_metadata": [],
+    "sample_titles": [
+      "The Graph Neural Network Model",
+      "Benchmarking Graph Neural Networks",
+      "Graph Neural Networks for Social Recommendation"
+    ],
+    "sample_urls": [
+      "https://doi.org/10.1109/tnn.2008.2005605",
+      "http://arxiv.org/abs/2003.00982",
+      "https://doi.org/10.1145/3308558.3313488"
+    ]
+  }
+]

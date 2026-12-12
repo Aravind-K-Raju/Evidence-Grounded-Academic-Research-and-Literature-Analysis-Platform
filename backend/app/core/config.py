@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -36,3 +37,27 @@ MIN_CANDIDATE_POOL_SIZE = int(os.getenv("MIN_CANDIDATE_POOL_SIZE", "20"))
 CANDIDATE_POOL_MULTIPLIER = int(os.getenv("CANDIDATE_POOL_MULTIPLIER", "4"))
 
 MAX_QUERY_LENGTH = 5000
+
+# Authentication Configuration
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+if not JWT_SECRET_KEY:
+    # Generate an ephemeral per-process secret when JWT_SECRET_KEY is not set in .env
+    # instead of shipping a static fallback secret in source control.
+    JWT_SECRET_KEY = secrets.token_hex(32)
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
+REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
+
+# OpenAlex Configuration
+OPENALEX_API_KEY = os.getenv("OPENALEX_API_KEY")
+OPENALEX_BASE_URL = os.getenv("OPENALEX_BASE_URL", "https://api.openalex.org")
+DEFAULT_OPENALEX_LIMIT = int(os.getenv("OPENALEX_DEFAULT_LIMIT", "10"))
+MAX_OPENALEX_LIMIT = int(os.getenv("OPENALEX_MAX_LIMIT", "50"))
+OPENALEX_REQUEST_TIMEOUT = int(os.getenv("OPENALEX_TIMEOUT", "15"))
+OPENALEX_CACHE_TTL_SECONDS = int(os.getenv("OPENALEX_CACHE_TTL_SECONDS", "3600"))
+OPENALEX_CACHE_MAX_ENTRIES = int(os.getenv("OPENALEX_CACHE_MAX_ENTRIES", "200"))
+
+# Federated Search Configuration
+DEFAULT_FEDERATED_CANDIDATE_POOL = int(os.getenv("FEDERATED_CANDIDATE_POOL", "20"))
+
+

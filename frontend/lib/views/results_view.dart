@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/paper.dart';
 import '../models/search_result.dart';
+import '../utils/url_launcher_util.dart';
 import 'paper_details_view.dart';
+import 'research_insights_view.dart';
 
 class ResultsView extends StatelessWidget {
   final SearchResultResponse searchResponse;
@@ -16,6 +18,21 @@ class ResultsView extends StatelessWidget {
     );
   }
 
+  void _navigateToAnalytics(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ResearchInsightsView(
+          query: searchResponse.query,
+          mode: searchResponse.mode,
+          papers: searchResponse.papers,
+          resultCount: searchResponse.resultCount,
+          topK: searchResponse.topK,
+          inputType: searchResponse.inputType,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -23,10 +40,26 @@ class ResultsView extends StatelessWidget {
     final isParagraph = searchResponse.inputType == 'paragraph';
     final isSemantic = searchResponse.mode == 'semantic';
     final isHybrid = searchResponse.mode == 'hybrid';
+    final isFederated = searchResponse.mode == 'federated';
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Search Results'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12.0),
+            child: FilledButton.icon(
+              key: const Key('btn_explore_analytics_appbar'),
+              icon: const Icon(Icons.analytics_outlined, size: 16),
+              label: const Text('Explore Analytics'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF1E3A8A),
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () => _navigateToAnalytics(context),
+            ),
+          ),
+        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,80 +83,92 @@ class ResultsView extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: isParagraph
-                                  ? theme.colorScheme.tertiaryContainer
-                                  : theme.colorScheme.secondaryContainer,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isParagraph ? Icons.notes : Icons.search,
-                                  size: 12,
-                                  color: isParagraph
-                                      ? theme.colorScheme.onTertiaryContainer
-                                      : theme.colorScheme.onSecondaryContainer,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  isParagraph ? 'Paragraph' : 'Single-line',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
+                          if (!isFederated) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isParagraph
+                                    ? theme.colorScheme.tertiaryContainer
+                                    : theme.colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isParagraph ? Icons.notes : Icons.search,
+                                    size: 12,
                                     color: isParagraph
-                                      ? theme.colorScheme.onTertiaryContainer
-                                      : theme.colorScheme.onSecondaryContainer,
+                                        ? theme.colorScheme.onTertiaryContainer
+                                        : theme.colorScheme.onSecondaryContainer,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isParagraph ? 'Paragraph' : 'Single-line',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: isParagraph
+                                          ? theme.colorScheme.onTertiaryContainer
+                                          : theme.colorScheme.onSecondaryContainer,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 6),
+                            const SizedBox(width: 6),
+                          ],
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: isHybrid
-                                  ? theme.colorScheme.secondaryContainer
-                                  : isSemantic
-                                      ? theme.colorScheme.primaryContainer
-                                      : theme.colorScheme.surfaceContainerHighest,
+                              color: isFederated
+                                  ? theme.colorScheme.tertiaryContainer
+                                  : isHybrid
+                                      ? theme.colorScheme.secondaryContainer
+                                      : isSemantic
+                                          ? theme.colorScheme.primaryContainer
+                                          : theme.colorScheme.surfaceContainerHighest,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  isHybrid
-                                      ? Icons.hub_outlined
-                                      : isSemantic
-                                          ? Icons.psychology
-                                          : Icons.spellcheck,
+                                  isFederated
+                                      ? Icons.travel_explore
+                                      : isHybrid
+                                          ? Icons.hub_outlined
+                                          : isSemantic
+                                              ? Icons.psychology
+                                              : Icons.spellcheck,
                                   size: 12,
-                                  color: isHybrid
-                                      ? theme.colorScheme.onSecondaryContainer
-                                      : isSemantic
-                                          ? theme.colorScheme.onPrimaryContainer
-                                          : theme.colorScheme.onSurfaceVariant,
+                                  color: isFederated
+                                      ? theme.colorScheme.onTertiaryContainer
+                                      : isHybrid
+                                          ? theme.colorScheme.onSecondaryContainer
+                                          : isSemantic
+                                              ? theme.colorScheme.onPrimaryContainer
+                                              : theme.colorScheme.onSurfaceVariant,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  isHybrid
-                                      ? 'Hybrid Mode'
-                                      : isSemantic
-                                          ? 'Semantic Mode'
-                                          : 'Lexical Mode',
+                                  isFederated
+                                      ? 'Federated Mode'
+                                      : isHybrid
+                                          ? 'Hybrid Mode'
+                                          : isSemantic
+                                              ? 'Semantic Mode'
+                                              : 'Lexical Mode',
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
-                                    color: isHybrid
-                                        ? theme.colorScheme.onSecondaryContainer
-                                        : isSemantic
-                                            ? theme.colorScheme.onPrimaryContainer
-                                            : theme.colorScheme.onSurfaceVariant,
+                                    color: isFederated
+                                        ? theme.colorScheme.onTertiaryContainer
+                                        : isHybrid
+                                            ? theme.colorScheme.onSecondaryContainer
+                                            : isSemantic
+                                                ? theme.colorScheme.onPrimaryContainer
+                                                : theme.colorScheme.onSurfaceVariant,
                                   ),
                                 ),
                               ],
@@ -142,7 +187,10 @@ class ResultsView extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Found ${searchResponse.resultCount} matching papers (Top-${searchResponse.topK} ranked)',
+                        isFederated
+                            ? 'Found ${searchResponse.resultCount} federated papers • Sources: ${searchResponse.sourcesSearched.isNotEmpty ? searchResponse.sourcesSearched.join(", ") : "local, openalex"}'
+                                '${searchResponse.deduplicatedCount > 0 ? " (${searchResponse.deduplicatedCount} merged)" : ""}'
+                            : 'Found ${searchResponse.resultCount} matching papers (Top-${searchResponse.topK} ranked)',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.outline,
                         ),
@@ -151,24 +199,75 @@ class ResultsView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${searchResponse.resultCount} Results',
-                    style: TextStyle(
-                      color: theme.colorScheme.primary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '${searchResponse.resultCount} Results',
+                        style: TextStyle(
+                          color: theme.colorScheme.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      key: const Key('btn_explore_analytics'),
+                      icon: const Icon(Icons.analytics_outlined, size: 14),
+                      label: const Text('Research Analytics', style: TextStyle(fontSize: 12)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E3A8A),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => _navigateToAnalytics(context),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
+
+          // Optional Warnings Banner (Partial Search Results)
+          if (searchResponse.warnings.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.withAlpha(25),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.withAlpha(120)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.info_outline, size: 18, color: Colors.orange),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Partial Results Notice',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.brown),
+                        ),
+                        const SizedBox(height: 2),
+                        ...searchResponse.warnings.map(
+                          (w) => Text(w, style: const TextStyle(fontSize: 12, color: Colors.brown)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Results List
           Expanded(
@@ -205,7 +304,13 @@ class ResultsView extends StatelessWidget {
                       final paper = papers[index];
                       final score = paper.relevanceScore ?? 0.0;
                       final String scoreLabel;
-                      if (isHybrid) {
+                      if (isFederated) {
+                        if (paper.rerankerScore != null) {
+                          scoreLabel = 'Rerank: ${paper.rerankerScore!.toStringAsFixed(4)}';
+                        } else {
+                          scoreLabel = 'Federated #${index + 1}';
+                        }
+                      } else if (isHybrid) {
                         if (paper.rerankerScore != null) {
                           scoreLabel = 'Rerank: ${paper.rerankerScore!.toStringAsFixed(4)}';
                         } else {
@@ -231,7 +336,7 @@ class ResultsView extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Top row: Rank & Score badge
+                                // Top row: Rank, Source Badge & Score badge
                                 Row(
                                   children: [
                                     Container(
@@ -245,39 +350,100 @@ class ResultsView extends StatelessWidget {
                                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                                       ),
                                     ),
+                                    // Source badge for federated mode
+                                    if (isFederated || paper.source != null) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: paper.isBoth
+                                              ? Colors.deepPurple.withAlpha(25)
+                                              : paper.isOpenAlex
+                                                  ? Colors.indigo.withAlpha(25)
+                                                  : Colors.teal.withAlpha(25),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: paper.isBoth
+                                                ? Colors.deepPurple.withAlpha(120)
+                                                : paper.isOpenAlex
+                                                    ? Colors.indigo.withAlpha(120)
+                                                    : Colors.teal.withAlpha(120),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              paper.isBoth
+                                                  ? Icons.verified
+                                                  : paper.isOpenAlex
+                                                      ? Icons.public
+                                                      : Icons.storage,
+                                              size: 13,
+                                              color: paper.isBoth
+                                                  ? Colors.deepPurple
+                                                  : paper.isOpenAlex
+                                                      ? Colors.indigo
+                                                      : Colors.teal,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              paper.sourceDisplay,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 11,
+                                                color: paper.isBoth
+                                                    ? Colors.deepPurple
+                                                    : paper.isOpenAlex
+                                                        ? Colors.indigo
+                                                        : Colors.teal,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                     const Spacer(),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
-                                        color: isHybrid
-                                            ? theme.colorScheme.secondaryContainer.withAlpha(120)
-                                            : isSemantic
-                                                ? theme.colorScheme.primaryContainer.withAlpha(120)
-                                                : Colors.amber.withAlpha(40),
+                                        color: isFederated
+                                            ? theme.colorScheme.tertiaryContainer.withAlpha(120)
+                                            : isHybrid
+                                                ? theme.colorScheme.secondaryContainer.withAlpha(120)
+                                                : isSemantic
+                                                    ? theme.colorScheme.primaryContainer.withAlpha(120)
+                                                    : Colors.amber.withAlpha(40),
                                         borderRadius: BorderRadius.circular(20),
                                         border: Border.all(
-                                          color: isHybrid
-                                              ? theme.colorScheme.secondary.withAlpha(100)
-                                              : isSemantic
-                                                  ? theme.colorScheme.primary.withAlpha(100)
-                                                  : Colors.amber.withAlpha(120),
+                                          color: isFederated
+                                              ? theme.colorScheme.tertiary.withAlpha(100)
+                                              : isHybrid
+                                                  ? theme.colorScheme.secondary.withAlpha(100)
+                                                  : isSemantic
+                                                      ? theme.colorScheme.primary.withAlpha(100)
+                                                      : Colors.amber.withAlpha(120),
                                         ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(
-                                            isHybrid
-                                                ? Icons.hub_outlined
-                                                : isSemantic
-                                                    ? Icons.psychology
-                                                    : Icons.star,
+                                            isFederated
+                                                ? Icons.auto_awesome
+                                                : isHybrid
+                                                    ? Icons.hub_outlined
+                                                    : isSemantic
+                                                        ? Icons.psychology
+                                                        : Icons.star,
                                             size: 14,
-                                            color: isHybrid
-                                                ? theme.colorScheme.secondary
-                                                : isSemantic
-                                                    ? theme.colorScheme.primary
-                                                    : Colors.amber,
+                                            color: isFederated
+                                                ? theme.colorScheme.tertiary
+                                                : isHybrid
+                                                    ? theme.colorScheme.secondary
+                                                    : isSemantic
+                                                        ? theme.colorScheme.primary
+                                                        : Colors.amber,
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
@@ -285,11 +451,13 @@ class ResultsView extends StatelessWidget {
                                             style: TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 12,
-                                              color: isHybrid
-                                                  ? theme.colorScheme.secondary
-                                                  : isSemantic
-                                                      ? theme.colorScheme.primary
-                                                      : Colors.brown,
+                                              color: isFederated
+                                                  ? theme.colorScheme.tertiary
+                                                  : isHybrid
+                                                      ? theme.colorScheme.secondary
+                                                      : isSemantic
+                                                          ? theme.colorScheme.primary
+                                                          : Colors.brown,
                                             ),
                                           ),
                                         ],
@@ -399,6 +567,15 @@ class ResultsView extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 12),
                                     ],
+                                    if (paper.citationCount != null) ...[
+                                      Icon(Icons.format_quote, size: 14, color: theme.colorScheme.outline),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${paper.citationCount} citations',
+                                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                                      ),
+                                      const SizedBox(width: 12),
+                                    ],
                                     if (paper.venue != null) ...[
                                       Icon(Icons.apartment_outlined, size: 14, color: theme.colorScheme.outline),
                                       const SizedBox(width: 4),
@@ -437,20 +614,40 @@ class ResultsView extends StatelessWidget {
 
                                 const SizedBox(height: 14),
 
-                                // View Details Action Button
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: FilledButton.tonalIcon(
-                                    onPressed: () => _openPaperDetails(context, paper),
-                                    icon: const Icon(Icons.menu_book, size: 16),
-                                    label: const Text('View Details'),
-                                    style: FilledButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
+                                // Action Buttons: External Link & View Details
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    if (UrlLauncherUtil.hasClickableUrl(url: paper.url, doi: paper.doi))
+                                      OutlinedButton.icon(
+                                        onPressed: () => UrlLauncherUtil.launchPaper(
+                                          context,
+                                          url: paper.url,
+                                          doi: paper.doi,
+                                        ),
+                                        icon: const Icon(Icons.open_in_new, size: 14),
+                                        label: const Text('External Link'),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      const SizedBox.shrink(),
+                                    FilledButton.tonalIcon(
+                                      onPressed: () => _openPaperDetails(context, paper),
+                                      icon: const Icon(Icons.menu_book, size: 16),
+                                      label: const Text('View Details'),
+                                      style: FilledButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),

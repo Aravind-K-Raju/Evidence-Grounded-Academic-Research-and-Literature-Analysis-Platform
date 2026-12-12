@@ -1,5 +1,7 @@
 # Environment and caches
 .env
+.env.*
+!.env.example
 __pycache__/
 *.py[cod]
 *$py.class
@@ -7,12 +9,31 @@ __pycache__/
 venv/
 .venv/
 
-# Datasets (exclude large data files, preserve .gitkeep)
+# Datasets and vector/model artifacts (exclude large data files, preserve .gitkeep)
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+*.faiss
+*.npy
+*.safetensors
+*.pt
+*.pth
+*.onnx
+
+# Packaging, archives, and evaluation checkpoints
+*.zip
+phase1_evaluation_package/
+evaluation/results/checkpoints/
+*.tmp
+*.log
+
+# Flutter / Android nested build outputs
+frontend/android/build/
+frontend/build/
 
 # IDE / OS
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db

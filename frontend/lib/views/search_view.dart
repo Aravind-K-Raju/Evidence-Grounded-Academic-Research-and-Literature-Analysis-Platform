@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
+import '../models/search_result.dart';
 import '../services/api_service.dart';
-import 'results_view.dart';
+import 'research_insights_view.dart';
+import 'widgets/auth_app_bar_button.dart';
 
 class SearchView extends StatefulWidget {
   final String? initialQuery;
   final String? initialInputType;
+  final String? initialMode;
+  final int? initialTopK;
+  final ApiService? apiService;
 
   const SearchView({
     super.key,
     this.initialQuery,
     this.initialInputType,
+    this.initialMode,
+    this.initialTopK,
+    this.apiService,
   });
 
   @override
@@ -19,13 +27,14 @@ class SearchView extends StatefulWidget {
 class _SearchViewState extends State<SearchView> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _queryController;
-  final ApiService _apiService = ApiService();
+  late final ApiService _apiService;
 
   String _selectedInputType = 'single_line'; // 'single_line' or 'paragraph'
-  String _selectedRetrievalMode = 'lexical'; // 'lexical' or 'semantic'
+  String _selectedRetrievalMode = 'lexical'; // 'lexical', 'semantic', 'hybrid', 'federated'
   int _selectedTopK = 5;
   bool _isLoading = false;
   String? _errorMessage;
+  int _searchRequestId = 0;
 
   final List<String> _sampleQueries = [
     'machine learning healthcare',
@@ -39,7 +48,10 @@ class _SearchViewState extends State<SearchView> {
   @override
   void initState() {
     super.initState();
+    _apiService = widget.apiService ?? ApiService();
     _selectedInputType = widget.initialInputType ?? 'single_line';
+    _selectedRetrievalMode = widget.initialMode ?? 'lexical';
+    _selectedTopK = widget.initialTopK ?? 5;
     _queryController = TextEditingController(text: widget.initialQuery ?? '');
     if (widget.initialQuery != null && widget.initialQuery!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -55,6 +67,7 @@ class _SearchViewState extends State<SearchView> {
   }
 
   Future<void> _performSearch() async {
+    final currentRequestId = ++_searchRequestId;
     final query = _queryController.text.trim();
     if (query.isEmpty) {
       setState(() {
@@ -71,26 +84,42 @@ class _SearchViewState extends State<SearchView> {
     });
 
     try {
-      final response = await _apiService.searchPapers(
-        query,
-        inputType: _selectedInputType,
-        topK: _selectedTopK,
-        mode: _selectedRetrievalMode,
-      );
-      if (!mounted) return;
+      final SearchResultResponse response;
+      if (_selectedRetrievalMode == 'federated') {
+        response = await _apiService.searchFederated(
+          query,
+          limit: _selectedTopK,
+        );
+      } else {
+        response = await _apiService.searchPapers(
+          query,
+          inputType: _selectedInputType,
+          topK: _selectedTopK,
+          mode: _selectedRetrievalMode,
+        );
+      }
+      if (!mounted || currentRequestId != _searchRequestId) return;
 
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (context) => ResultsView(searchResponse: response),
+          builder: (context) => ResearchInsightsView(
+            query: response.query,
+            mode: response.mode,
+            papers: response.papers,
+            resultCount: response.resultCount,
+            topK: response.topK,
+            inputType: response.inputType,
+            apiService: _apiService,
+          ),
         ),
       );
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || currentRequestId != _searchRequestId) return;
       setState(() {
         _errorMessage = e.toString();
       });
     } finally {
-      if (mounted) {
+      if (mounted && currentRequestId == _searchRequestId) {
         setState(() {
           _isLoading = false;
         });
@@ -106,6 +135,9 @@ class _SearchViewState extends State<SearchView> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Search Papers'),
+        actions: const [
+          AuthAppBarButton(),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -281,41 +313,52 @@ class _SearchViewState extends State<SearchView> {
 
               const SizedBox(height: 18),
 
-              // Retrieval Mode Selection (Lexical vs Semantic)
-              Row(
+              // Retrieval Mode Selection (Lexical, Semantic, Hybrid, Federated)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Retrieval Mode:',
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(width: 14),
-                  SegmentedButton<String>(
-                    key: const ValueKey('retrieval_mode_selector'),
-                    segments: const [
-                      ButtonSegment<String>(
-                        value: 'lexical',
-                        label: Text('Lexical'),
-                        icon: Icon(Icons.spellcheck, size: 16),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<String>(
+                      key: const ValueKey('retrieval_mode_selector'),
+                      segments: const [
+                        ButtonSegment<String>(
+                          value: 'lexical',
+                          label: Text('Lexical'),
+                          icon: Icon(Icons.spellcheck, size: 16),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'semantic',
+                          label: Text('Semantic'),
+                          icon: Icon(Icons.psychology, size: 16),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'hybrid',
+                          label: Text('Hybrid'),
+                          icon: Icon(Icons.hub_outlined, size: 16),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'federated',
+                          label: Text('Federated'),
+                          icon: Icon(Icons.travel_explore, size: 16),
+                          tooltip: 'Search both local research papers and live OpenAlex records with reranking',
+                        ),
+                      ],
+                      selected: {_selectedRetrievalMode},
+                      onSelectionChanged: (Set<String> newSelection) {
+                        setState(() {
+                          _selectedRetrievalMode = newSelection.first;
+                          _errorMessage = null;
+                        });
+                      },
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
                       ),
-                      ButtonSegment<String>(
-                        value: 'semantic',
-                        label: Text('Semantic'),
-                        icon: Icon(Icons.psychology, size: 16),
-                      ),
-                      ButtonSegment<String>(
-                        value: 'hybrid',
-                        label: Text('Hybrid'),
-                        icon: Icon(Icons.hub_outlined, size: 16),
-                      ),
-                    ],
-                    selected: {_selectedRetrievalMode},
-                    onSelectionChanged: (Set<String> newSelection) {
-                      setState(() {
-                        _selectedRetrievalMode = newSelection.first;
-                      });
-                    },
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
                     ),
                   ),
                 ],
@@ -340,7 +383,11 @@ class _SearchViewState extends State<SearchView> {
                         )
                       : const Icon(Icons.search),
                   label: Text(
-                    _isLoading ? 'Retrieving Papers...' : 'SEARCH',
+                    _isLoading
+                        ? (_selectedRetrievalMode == 'federated'
+                            ? 'Federated Search in progress...'
+                            : 'Retrieving Papers...')
+                        : 'SEARCH',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   style: FilledButton.styleFrom(
@@ -350,6 +397,34 @@ class _SearchViewState extends State<SearchView> {
                   ),
                 ),
               ),
+
+              if (_isLoading && _selectedRetrievalMode == 'federated') ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer.withAlpha(50),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: theme.colorScheme.primary.withAlpha(80)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline, size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Querying local corpus and live OpenAlex works, then applying cross-encoder reranking. This may take a few moments...',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.primary,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 36),
 

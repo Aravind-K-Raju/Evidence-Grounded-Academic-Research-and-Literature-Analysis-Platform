@@ -1,8 +1,32 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.database.connection import SessionLocal
+from app.models.user import User
+from app.services.auth.token import create_access_token
+from app.services.auth.password import hash_password
 
 client = TestClient(app)
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_api_auth():
+    db = SessionLocal()
+    user = db.query(User).filter(User.email == "api_test_user@example.com").first()
+    if not user:
+        user = User(
+            email="api_test_user@example.com",
+            password_hash=hash_password("ApiPassword123!"),
+            full_name="API Test User",
+            is_active=True
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    token = create_access_token(user_id=user.id, email=user.email)
+    client.headers = {"Authorization": f"Bearer {token}"}
+    db.close()
+    yield
+    client.headers = {}
 
 def test_root_and_health():
     response = client.get("/")
