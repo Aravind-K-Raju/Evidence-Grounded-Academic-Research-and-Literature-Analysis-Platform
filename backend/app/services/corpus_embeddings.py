@@ -8,14 +8,22 @@ import numpy as np
 from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
 
+import torch
+
+from app.core.config import (
+    DEFAULT_EMBEDDING_MODEL_NAME,
+    DEFAULT_EMBEDDING_DIM,
+    DEFAULT_EMBEDDING_BATCH_SIZE,
+    DEVICE_CONFIG
+)
 from app.models.paper import Paper
 from app.services.embedding_text import build_embedding_text_for_paper
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-DEFAULT_EMBEDDING_DIM = 384
-DEFAULT_BATCH_SIZE = 64
+DEFAULT_MODEL_NAME = DEFAULT_EMBEDDING_MODEL_NAME
+DEFAULT_EMBEDDING_DIM = DEFAULT_EMBEDDING_DIM
+DEFAULT_BATCH_SIZE = DEFAULT_EMBEDDING_BATCH_SIZE
 
 def generate_corpus_embeddings(
     db: Session,
@@ -53,9 +61,12 @@ def generate_corpus_embeddings(
         paper_ids.append(p.id)
         external_ids.append(p.external_id)
 
-    # Load model
-    logger.info(f"Loading embedding model '{model_name}'...")
-    model = SentenceTransformer(model_name)
+    # Load model with configurable device fallback
+    device = "cuda" if (DEVICE_CONFIG in ("auto", "cuda") and torch.cuda.is_available()) else "cpu"
+    if DEVICE_CONFIG == "cpu":
+        device = "cpu"
+    logger.info(f"Loading embedding model '{model_name}' on device '{device}'...")
+    model = SentenceTransformer(model_name, device=device)
 
     # Encode in batches
     logger.info(f"Encoding {paper_count} papers in batches of {batch_size}...")

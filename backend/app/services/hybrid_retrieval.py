@@ -33,7 +33,14 @@ from dataclasses import dataclass
 import logging
 from typing import Dict, List, Optional, Union
 from sqlalchemy.orm import Session
-
+from app.core.config import (
+    DEFAULT_RRF_K,
+    DEFAULT_LEXICAL_WEIGHT,
+    DEFAULT_SEMANTIC_WEIGHT,
+    MIN_CANDIDATE_POOL_SIZE,
+    CANDIDATE_POOL_MULTIPLIER,
+    DEFAULT_RERANKER_POOL_SIZE
+)
 from app.models.paper import Paper
 from app.schemas.paper import PaperSearchResult
 from app.schemas.research_input import ResearchInput
@@ -42,22 +49,20 @@ from app.services.semantic_retrieval import (
     SemanticRetrievalService,
     get_semantic_retrieval_service
 )
+from app.services.reranker import (
+    RerankerService,
+    get_reranker_service
+)
 from app.services.input_processor import process_research_input
 
 logger = logging.getLogger(__name__)
-
-# Standard RRF baseline configuration constants
-DEFAULT_RRF_K = 60
-DEFAULT_LEXICAL_WEIGHT = 1.0
-DEFAULT_SEMANTIC_WEIGHT = 1.0
-MIN_CANDIDATE_POOL_SIZE = 20
-CANDIDATE_POOL_MULTIPLIER = 4
 
 
 @dataclass
 class HybridSearchResult:
     """
-    Data model representing a candidate paper ranked via Reciprocal Rank Fusion.
+    Data model representing a candidate paper ranked via Reciprocal Rank Fusion
+    and optionally reranked via a cross-encoder model.
     """
     paper: Paper
     hybrid_score: float
@@ -65,6 +70,7 @@ class HybridSearchResult:
     semantic_rank: Optional[int] = None
     lexical_score: Optional[float] = None
     semantic_score: Optional[float] = None
+    reranker_score: Optional[float] = None
     abstract_snippet: Optional[str] = None
 
     @property
@@ -248,36 +254,42 @@ class HybridRetrievalService:
     """
     Orchestration service for Hybrid (Lexical + Dense Semantic) retrieval.
     Executes lexical and semantic candidate generation, fuses candidates via RRF,
-    and returns deterministic ranked results.
+    and applies cross-encoder reranking (BAAI/bge-reranker-base) to return top-k results.
     """
 
     def __init__(
         self,
         semantic_service: Optional[SemanticRetrievalService] = None,
+        reranker_service: Optional[RerankerService] = None,
         rrf_k: int = DEFAULT_RRF_K,
         lexical_weight: float = DEFAULT_LEXICAL_WEIGHT,
-        semantic_weight: float = DEFAULT_SEMANTIC_WEIGHT
+        semantic_weight: float = DEFAULT_SEMANTIC_WEIGHT,
+        reranker_pool_size: int = DEFAULT_RERANKER_POOL_SIZE
     ):
         self.semantic_service = semantic_service or get_semantic_retrieval_service()
+        self.reranker_service = reranker_service or get_reranker_service()
         self.rrf_k = rrf_k
         self.lexical_weight = lexical_weight
         self.semantic_weight = semantic_weight
+        self.reranker_pool_size = reranker_pool_size
 
     def search_hybrid(
         self,
         db: Session,
         query: Union[ResearchInput, str],
         top_k: int = 5,
-        candidate_k: Optional[int] = None
+        candidate_k: Optional[int] = None,
+        rerank: bool = True
     ) -> List[HybridSearchResult]:
         """
         Executes end-to-end hybrid retrieval:
         1. Validates query text using existing validation constraints.
-        2. Computes candidate pool size: max(20, top_k * 4).
-        3. Retrieves lexical candidates.
-        4. Retrieves semantic candidates.
+        2. Computes candidate pool size: max(20, top_k * 4, reranker_pool_size).
+        3. Retrieves lexical candidates using BM25.
+        4. Retrieves semantic candidates using BGE-base + FAISS.
         5. Fuses candidates using Reciprocal Rank Fusion (RRF).
-        6. Returns top_k fused results.
+        6. Reranks fused candidates using BAAI/bge-reranker-base cross-encoder (if rerank=True).
+        7. Returns top_k reranked results with deterministic tie-breaking.
         """
         if top_k < 1:
             raise ValueError("top_k must be at least 1")
@@ -290,7 +302,9 @@ class HybridRetrievalService:
             research_input = process_research_input(cleaned_query_text)
 
         # Step 2: Determine candidate pool size
-        pool_size = candidate_k if candidate_k is not None else compute_candidate_pool_size(top_k)
+        rerank_pool = max(self.reranker_pool_size, top_k) if rerank else top_k
+        base_pool = compute_candidate_pool_size(top_k)
+        pool_size = candidate_k if candidate_k is not None else max(base_pool, rerank_pool)
 
         # Step 3: Fetch all papers for lexical channel (cached lookup avoids duplicate DB fetches)
         all_papers = db.query(Paper).all()
@@ -318,10 +332,36 @@ class HybridRetrievalService:
             k=self.rrf_k,
             lexical_weight=self.lexical_weight,
             semantic_weight=self.semantic_weight,
-            top_k=top_k
+            top_k=rerank_pool if rerank else top_k
         )
 
-        return fused_results
+        if not rerank or not fused_results:
+            return fused_results[:top_k]
+
+        # Step 7: Cross-Encoder Reranking
+        candidates_to_rerank = fused_results[:rerank_pool]
+        papers_to_score = [item.paper for item in candidates_to_rerank]
+        reranker_scores = self.reranker_service.rerank_pairs(
+            query=cleaned_query_text,
+            papers=papers_to_score
+        )
+
+        for item, r_score in zip(candidates_to_rerank, reranker_scores):
+            item.reranker_score = round(r_score, 6)
+
+        # Deterministic sorting:
+        # 1. reranker_score descending
+        # 2. hybrid_score descending
+        # 3. paper.id ascending
+        candidates_to_rerank.sort(
+            key=lambda item: (
+                -(item.reranker_score if item.reranker_score is not None else -999999.0),
+                -item.hybrid_score,
+                item.paper.id
+            )
+        )
+
+        return candidates_to_rerank[:top_k]
 
 
 # Module-level singleton instance for convenient access

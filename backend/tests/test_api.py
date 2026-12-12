@@ -1,8 +1,32 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.database.connection import SessionLocal
+from app.models.user import User
+from app.services.auth.token import create_access_token
+from app.services.auth.password import hash_password
 
 client = TestClient(app)
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_api_auth():
+    db = SessionLocal()
+    user = db.query(User).filter(User.email == "api_test_user@example.com").first()
+    if not user:
+        user = User(
+            email="api_test_user@example.com",
+            password_hash=hash_password("ApiPassword123!"),
+            full_name="API Test User",
+            is_active=True
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    token = create_access_token(user_id=user.id, email=user.email)
+    client.headers = {"Authorization": f"Bearer {token}"}
+    db.close()
+    yield
+    client.headers = {}
 
 def test_root_and_health():
     response = client.get("/")
@@ -224,12 +248,15 @@ def test_search_papers_hybrid_mode_graph_query():
 
     scores = [p["hybrid_score"] for p in data["papers"]]
     assert all(s is not None and s > 0 for s in scores)
-    assert scores == sorted(scores, reverse=True)
+    reranker_scores = [p["reranker_score"] for p in data["papers"]]
+    assert all(s is not None for s in reranker_scores)
+    assert reranker_scores == sorted(reranker_scores, reverse=True)
 
     for p in data["papers"]:
         assert p["id"] is not None
         assert p["title"] is not None
         assert p["hybrid_score"] is not None
+        assert p["reranker_score"] is not None
         assert p["lexical_rank"] is not None or p["semantic_rank"] is not None
 
         # Verify RRF formula integrity from API response
@@ -258,7 +285,9 @@ def test_search_papers_hybrid_mode_medical_query():
 
     scores = [p["hybrid_score"] for p in data["papers"]]
     assert all(s is not None and s > 0 for s in scores)
-    assert scores == sorted(scores, reverse=True)
+    reranker_scores = [p["reranker_score"] for p in data["papers"]]
+    assert all(s is not None for s in reranker_scores)
+    assert reranker_scores == sorted(reranker_scores, reverse=True)
 
 def test_openapi_schema_contains_three_modes():
     # TEST J: OpenAPI schema naturally documents lexical, semantic, hybrid

@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, UniqueConstraint, func
+from sqlalchemy import Column, Integer, String, Text, DateTime, UniqueConstraint, ForeignKey, func
+from sqlalchemy.orm import relationship
 from app.database.connection import Base
 
 class Paper(Base):
@@ -25,5 +26,11 @@ class SearchHistory(Base):
     __tablename__ = "search_history"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     query = Column(String(500), nullable=False)
+    mode = Column(String(50), nullable=True, default="lexical")
+    top_k = Column(Integer, nullable=True, default=10)
+    input_type = Column(String(50), nullable=True, default="single_line")
     searched_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+    user = relationship("User", back_populates="search_history")

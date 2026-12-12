@@ -57,7 +57,7 @@ def test_search_semantic_end_to_end_mocked():
     service._paper_ids = [101, 102, 103, 104, 105]
 
     mock_index = MagicMock()
-    mock_index.d = 384
+    mock_index.d = 768
     mock_index.ntotal = 5
     # Simulate FAISS search returning scores and row indices
     mock_index.search.return_value = (
@@ -67,8 +67,8 @@ def test_search_semantic_end_to_end_mocked():
     service._index = mock_index
 
     mock_model = MagicMock()
-    # Dummy normalized 384-d vector
-    dummy_vec = np.ones((384,), dtype=np.float32) / np.sqrt(384)
+    # Dummy normalized 768-d vector
+    dummy_vec = np.ones((768,), dtype=np.float32) / np.sqrt(768)
     mock_model.encode.return_value = dummy_vec
     service._model = mock_model
 
@@ -99,7 +99,7 @@ def test_search_semantic_handles_missing_db_record():
     service._paper_ids = [201, 202]
 
     mock_index = MagicMock()
-    mock_index.d = 384
+    mock_index.d = 768
     mock_index.ntotal = 2
     mock_index.search.return_value = (
         np.array([[0.9, 0.8]], dtype=np.float32),
@@ -108,7 +108,7 @@ def test_search_semantic_handles_missing_db_record():
     service._index = mock_index
 
     mock_model = MagicMock()
-    mock_model.encode.return_value = np.ones((384,), dtype=np.float32) / np.sqrt(384)
+    mock_model.encode.return_value = np.ones((768,), dtype=np.float32) / np.sqrt(768)
     service._model = mock_model
 
     # DB only finds paper 201, paper 202 is missing

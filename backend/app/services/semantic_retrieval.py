@@ -8,6 +8,17 @@ import numpy as np
 from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
 
+import torch
+
+from app.core.config import (
+    DEFAULT_FAISS_INDEX_PATH,
+    DEFAULT_METADATA_PATH,
+    DEFAULT_EMBEDDING_MODEL_NAME,
+    DEFAULT_EMBEDDING_DIM,
+    BGE_QUERY_PREFIX,
+    DEVICE_CONFIG,
+    MAX_QUERY_LENGTH
+)
 from app.models.paper import Paper
 from app.schemas.paper import PaperSearchResult
 from app.schemas.research_input import ResearchInput
@@ -21,11 +32,7 @@ from app.services.input_processor import normalize_whitespace
 
 logger = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-DEFAULT_FAISS_INDEX_PATH = PROJECT_ROOT / "data" / "processed" / "paper_embeddings.faiss"
-DEFAULT_METADATA_PATH = PROJECT_ROOT / "data" / "processed" / "paper_embedding_metadata.json"
-DEFAULT_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-MAX_QUERY_LENGTH = 5000
+DEFAULT_MODEL_NAME = DEFAULT_EMBEDDING_MODEL_NAME
 
 class SemanticRetrievalService:
     """
@@ -72,8 +79,11 @@ class SemanticRetrievalService:
             logger.info(f"Loaded FAISS index (ntotal={self._index.ntotal}, d={self._index.d}).")
 
         if self._model is None:
-            logger.info(f"Loading SentenceTransformer model '{self.model_name}'...")
-            self._model = SentenceTransformer(self.model_name)
+            device = "cuda" if (DEVICE_CONFIG in ("auto", "cuda") and torch.cuda.is_available()) else "cpu"
+            if DEVICE_CONFIG == "cpu":
+                device = "cpu"
+            logger.info(f"Loading SentenceTransformer model '{self.model_name}' on device '{device}'...")
+            self._model = SentenceTransformer(self.model_name, device=device)
 
     @property
     def paper_ids(self) -> List[int]:
@@ -112,10 +122,16 @@ class SemanticRetrievalService:
         return cleaned
 
     def encode_query(self, query_text: str) -> np.ndarray:
-        """Encodes query text into an L2-normalized float32 embedding vector."""
+        """Encodes query text into an L2-normalized float32 embedding vector with BGE instruction prefix."""
         self._ensure_resources_loaded()
+        # Prepend query instruction prefix for BGE retrieval models
+        if "bge" in self.model_name.lower():
+            formatted_query = f"{BGE_QUERY_PREFIX}{query_text}"
+        else:
+            formatted_query = query_text
+
         query_emb = self.model.encode(
-            query_text,
+            formatted_query,
             normalize_embeddings=True,
             convert_to_numpy=True,
             show_progress_bar=False

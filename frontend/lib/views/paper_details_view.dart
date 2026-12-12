@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/paper.dart';
 import '../services/api_service.dart';
+import '../utils/url_launcher_util.dart';
 
 class PaperDetailsView extends StatefulWidget {
   final int paperId;
@@ -28,7 +29,13 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
 
   void _loadPaper() {
     setState(() {
-      _paperFuture = _apiService.fetchPaperDetails(widget.paperId);
+      if (widget.paperId > 0) {
+        _paperFuture = _apiService.fetchPaperDetails(widget.paperId);
+      } else if (widget.initialPaper != null) {
+        _paperFuture = Future.value(widget.initialPaper!);
+      } else {
+        _paperFuture = Future.error('No paper data available.');
+      }
     });
   }
 
@@ -98,6 +105,9 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
           }
 
           final paper = snapshot.data ?? widget.initialPaper!;
+          final doiUri = UrlLauncherUtil.resolveDoiUrl(paper.doi);
+          final primaryExternalUri = UrlLauncherUtil.resolvePaperUrl(url: paper.url, doi: paper.doi);
+          final hasCanonicalUrl = UrlLauncherUtil.normalizeUrl(paper.url) != null;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20.0),
@@ -157,7 +167,12 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
                       _buildMetaChip(
                         icon: Icons.fingerprint,
                         label: 'DOI: ${paper.doi}',
+                        trailingIcon: doiUri != null ? Icons.open_in_new : null,
                         theme: theme,
+                        tooltip: doiUri != null ? 'Open DOI in external browser' : null,
+                        onTap: doiUri != null
+                            ? () => UrlLauncherUtil.launchExternalUri(context, doiUri)
+                            : null,
                       ),
                   ],
                 ),
@@ -222,9 +237,9 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
                 ],
 
                 // URL & External Resource Section
-                if (paper.url != null && paper.url!.isNotEmpty) ...[
+                if (primaryExternalUri != null) ...[
                   Text(
-                    'Source URL',
+                    hasCanonicalUrl ? 'Source URL' : 'External DOI Link',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -237,9 +252,12 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
                       side: BorderSide(color: theme.dividerColor.withAlpha(50)),
                     ),
                     child: ListTile(
-                      leading: Icon(Icons.link, color: theme.colorScheme.primary),
+                      leading: Icon(
+                        hasCanonicalUrl ? Icons.link : Icons.open_in_new,
+                        color: theme.colorScheme.primary,
+                      ),
                       title: Text(
-                        paper.url!,
+                        primaryExternalUri.toString(),
                         style: TextStyle(
                           color: theme.colorScheme.primary,
                           decoration: TextDecoration.underline,
@@ -247,13 +265,21 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      subtitle: Text(
+                        'Tap to open in external browser',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
                       trailing: const Icon(Icons.open_in_new, size: 18),
+                      onTap: () => UrlLauncherUtil.launchExternalUri(context, primaryExternalUri),
                     ),
                   ),
                   const SizedBox(height: 24),
                 ],
 
-                // Database Record Info
+                // Database Record Info or Live Source Provenance
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -261,14 +287,56 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: theme.dividerColor.withAlpha(40)),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.storage, size: 16, color: theme.colorScheme.outline),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Database Record ID: #${paper.id}',
-                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                      Row(
+                        children: [
+                          Icon(
+                            paper.isOpenAlex
+                                ? Icons.public
+                                : paper.isBoth
+                                    ? Icons.verified
+                                    : Icons.storage,
+                            size: 16,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            paper.sourceDisplay,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ],
                       ),
+                      if (paper.localPaperId != null && paper.localPaperId! > 0) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Local Database Record ID: #${paper.localPaperId}',
+                          style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                        ),
+                      ],
+                      if (paper.openalexId != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'OpenAlex ID: ${paper.openalexId}',
+                          style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                        ),
+                      ],
+                      if (paper.isOpenAlex && paper.localPaperId == null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Retrieved live from OpenAlex academic works catalog (not stored in local database).',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -285,8 +353,11 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
     required IconData icon,
     required String label,
     required ThemeData theme,
+    IconData? trailingIcon,
+    VoidCallback? onTap,
+    String? tooltip,
   }) {
-    return Container(
+    final chipContent = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withAlpha(70),
@@ -302,8 +373,32 @@ class _PaperDetailsViewState extends State<PaperDetailsView> {
             label,
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
+          if (trailingIcon != null) ...[
+            const SizedBox(width: 6),
+            Icon(trailingIcon, size: 13, color: theme.colorScheme.primary),
+          ],
         ],
       ),
     );
+
+    if (onTap != null) {
+      Widget interactive = Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: chipContent,
+        ),
+      );
+      if (tooltip != null) {
+        interactive = Tooltip(
+          message: tooltip,
+          child: interactive,
+        );
+      }
+      return interactive;
+    }
+
+    return chipContent;
   }
 }

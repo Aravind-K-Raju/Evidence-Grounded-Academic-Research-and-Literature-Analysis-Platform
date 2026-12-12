@@ -5,9 +5,11 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import faiss
 import numpy as np
 
+from app.core.config import DEFAULT_EMBEDDING_DIM
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_INDEX_DIM = 384
+DEFAULT_INDEX_DIM = DEFAULT_EMBEDDING_DIM
 
 def build_faiss_index(
     embeddings: np.ndarray,

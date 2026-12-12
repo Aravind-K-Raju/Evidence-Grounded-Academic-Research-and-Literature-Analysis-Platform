@@ -251,10 +251,12 @@ def test_hybrid_retrieval_real_corpus():
         paper_ids = [r.id for r in results]
         assert len(paper_ids) == len(set(paper_ids))
 
-        # 3. Finite, strictly descending hybrid scores
+        # 3. Finite scores and descending reranker score ordering
         scores = [r.hybrid_score for r in results]
         assert all(math.isfinite(s) and s > 0 for s in scores)
-        assert scores == sorted(scores, reverse=True)
+        reranker_scores = [r.reranker_score for r in results]
+        assert all(math.isfinite(s) for s in reranker_scores)
+        assert reranker_scores == sorted(reranker_scores, reverse=True)
 
         # 4. Rank consistency: every result must have at least one rank
         for item in results:

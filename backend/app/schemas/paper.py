@@ -29,4 +29,5 @@ class PaperSearchResult(PaperResponse):
     hybrid_score: Optional[float] = None
     lexical_rank: Optional[int] = None
     semantic_rank: Optional[int] = None
+    reranker_score: Optional[float] = None
     abstract_snippet: Optional[str] = None
