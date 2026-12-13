@@ -10,6 +10,9 @@ import 'paper_details_view.dart';
 import 'profile_view.dart';
 import 'search_view.dart';
 import 'widgets/auth_app_bar_button.dart';
+import 'widgets/insights_limitations_section.dart';
+import 'widgets/insights_methods_section.dart';
+import 'widgets/insights_technologies_section.dart';
 
 class ResearchInsightsView extends StatefulWidget {
   final String query;
@@ -68,6 +71,12 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
   bool _isSearching = false;
   // Desktop sidebar collapse state
   bool _isSidebarCollapsed = false;
+  // Selected insights entries for supporting-paper drilldown
+  String? _selectedMethodId;
+  String? _selectedTechId;
+  final Map<String, List<SupportingPaperRef>> _fetchedSupportingPapers = {};
+  final Set<String> _loadingSupportingPaperIds = {};
+  final Map<String, String> _supportingPaperErrors = {};
 
   @override
   void initState() {
@@ -95,6 +104,11 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
       _papers = List<Paper>.from(widget.papers);
       _insights = widget.initialInsights ?? InsightExtractor.extract(_papers);
       _searchController.text = _currentQuery;
+      _selectedMethodId = null;
+      _selectedTechId = null;
+      _fetchedSupportingPapers.clear();
+      _loadingSupportingPaperIds.clear();
+      _supportingPaperErrors.clear();
     }
   }
 
@@ -160,6 +174,11 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
         _cachedFullPapers.clear();
         _fetchingDetailIds.clear();
         _selectedSort = 'default';
+        _selectedMethodId = null;
+        _selectedTechId = null;
+        _fetchedSupportingPapers.clear();
+        _loadingSupportingPaperIds.clear();
+        _supportingPaperErrors.clear();
       });
     } catch (e) {
       if (!mounted) return;
@@ -208,9 +227,99 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
         builder: (context) => PaperDetailsView(
           paperId: paperId,
           initialPaper: paper ?? _cachedFullPapers[paperId],
+          apiService: _apiService,
         ),
       ),
     );
+  }
+
+  Future<void> _ensureFullSupportingPapersLoaded(TechnologyInsight item) async {
+    if (item.paperCount <= item.samplePapers.length) return;
+    if (_fetchedSupportingPapers.containsKey(item.id) ||
+        _loadingSupportingPaperIds.contains(item.id)) {
+      return;
+    }
+
+    setState(() {
+      _loadingSupportingPaperIds.add(item.id);
+      _supportingPaperErrors.remove(item.id);
+    });
+
+    try {
+      final papers = await _apiService.fetchTechnologySupportingPapers(item.id);
+      if (!mounted) return;
+      setState(() {
+        _fetchedSupportingPapers[item.id] = papers;
+        _loadingSupportingPaperIds.remove(item.id);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _supportingPaperErrors[item.id] =
+            'Unable to retrieve full corpus paper list ($e). Showing sample references where available.';
+        _loadingSupportingPaperIds.remove(item.id);
+      });
+    }
+  }
+
+  void _selectMethod(TechnologyInsight? method) {
+    setState(() => _selectedMethodId = method?.id);
+    if (method != null) {
+      _ensureFullSupportingPapersLoaded(method);
+    }
+  }
+
+  void _selectTech(TechnologyInsight? tech) {
+    setState(() => _selectedTechId = tech?.id);
+    if (tech != null) {
+      _ensureFullSupportingPapersLoaded(tech);
+    }
+  }
+
+  Paper _resolveSupportingPaper({
+    required int paperId,
+    required String title,
+    int? publicationYear,
+    String? venue,
+  }) {
+    if (paperId > 0) {
+      final cached = _cachedFullPapers[paperId];
+      if (cached != null) return cached;
+      final byId = _papers.where((p) => p.id == paperId).firstOrNull;
+      if (byId != null) return byId;
+    }
+    final normTitle = title.trim().toLowerCase();
+    final byTitle = _papers
+        .where((p) => p.title.trim().toLowerCase() == normTitle)
+        .firstOrNull;
+    if (byTitle != null) return byTitle;
+
+    return Paper(
+      id: paperId,
+      title: title,
+      publicationYear: publicationYear,
+      venue: venue,
+      source: paperId > 0 ? 'local' : 'openalex',
+    );
+  }
+
+  void _openSupportingPaperRef(SupportingPaperRef ref) {
+    final resolved = _resolveSupportingPaper(
+      paperId: ref.paperId,
+      title: ref.title,
+      publicationYear: ref.publicationYear,
+      venue: ref.venue,
+    );
+    _navigateToPaper(resolved.id, paper: resolved);
+  }
+
+  void _openLimitationPaper(int paperId, String paperTitle, int? year) {
+    final resolved = _resolveSupportingPaper(
+      paperId: paperId,
+      title: paperTitle,
+      publicationYear: year,
+    );
+    _navigateToPaper(resolved.id, paper: resolved);
   }
 
   List<Paper> _getSortedPapers() {
@@ -742,8 +851,10 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -756,7 +867,6 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
                 ),
               ),
-              const SizedBox(width: 12),
               Text(
                 timestamp,
                 style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
@@ -1277,313 +1387,52 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
           cat.contains('learning');
     }).toList();
 
-    if (methods.isEmpty) {
-      return _buildEmptySection(
-        icon: Icons.account_tree_outlined,
-        title: 'No candidate methods identified',
-        message: 'No candidate methodological mentions were extracted from the retrieved papers.',
-      );
-    }
+    final selectedMethod = _selectedMethodId == null
+        ? null
+        : methods.where((m) => m.id == _selectedMethodId).firstOrNull;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Candidate Research Methods & Paradigms',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Methods and learning paradigms extracted directly from retrieved paper abstracts.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-        ),
-        const SizedBox(height: 14),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: methods.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final method = methods[index];
-            return Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          method.name,
-                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '${method.paperCount} papers (${method.percentageOfCorpus}%)',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    method.category,
-                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF0D9488), fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  if (method.contextSample.isNotEmpty)
-                    Text(
-                      '"${method.contextSample}"',
-                      style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 11.5, color: Color(0xFF475569)),
-                    ),
-                  if (method.samplePapers.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: method.samplePapers.map((sp) {
-                        return ActionChip(
-                          avatar: const Icon(Icons.article_outlined, size: 13),
-                          label: Text(
-                            sp.title.length > 30 ? '${sp.title.substring(0, 28)}...' : sp.title,
-                            style: const TextStyle(fontSize: 10.5),
-                          ),
-                          onPressed: () => _navigateToPaper(sp.paperId),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
-      ],
+    return InsightsMethodsSection(
+      methods: methods,
+      selectedMethodId: _selectedMethodId,
+      selectedSupportingPapers:
+          selectedMethod != null ? _fetchedSupportingPapers[selectedMethod.id] : null,
+      isLoadingSupportingPapers:
+          selectedMethod != null && _loadingSupportingPaperIds.contains(selectedMethod.id),
+      supportingPapersError:
+          selectedMethod != null ? _supportingPaperErrors[selectedMethod.id] : null,
+      onRetrySupportingPapers:
+          selectedMethod != null ? () => _ensureFullSupportingPapersLoaded(selectedMethod) : null,
+      onSelectMethod: _selectMethod,
+      onOpenPaper: _openSupportingPaperRef,
     );
   }
 
   Widget _buildTechnologiesTab() {
     final techs = _insights.technologiesAndMethods;
+    final selectedTech = _selectedTechId == null
+        ? null
+        : techs.where((t) => t.id == _selectedTechId).firstOrNull;
 
-    if (techs.isEmpty) {
-      return _buildEmptySection(
-        icon: Icons.memory_outlined,
-        title: 'No technologies detected',
-        message: 'No technology or model mentions identified in the retrieved papers.',
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Frequently Mentioned Technologies',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Mention counts reflect occurrences across retrieved abstracts and do not denote benchmark superiority.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-        ),
-        const SizedBox(height: 14),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: techs.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final tech = techs[index];
-            return Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tech.name,
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              tech.category,
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF1E3A8A), fontWeight: FontWeight.w500),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                        ),
-                        child: Text(
-                          '${tech.paperCount} papers (${tech.percentageOfCorpus}%)',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (tech.contextSample.isNotEmpty)
-                    Text(
-                      '"${tech.contextSample}"',
-                      style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 11.5, color: Color(0xFF475569)),
-                    ),
-                  if (tech.samplePapers.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: tech.samplePapers.map((sp) {
-                        return ActionChip(
-                          avatar: const Icon(Icons.description_outlined, size: 13),
-                          label: Text(
-                            sp.title.length > 30 ? '${sp.title.substring(0, 28)}...' : sp.title,
-                            style: const TextStyle(fontSize: 10.5),
-                          ),
-                          onPressed: () => _navigateToPaper(sp.paperId),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
-      ],
+    return InsightsTechnologiesSection(
+      technologies: techs,
+      selectedTechId: _selectedTechId,
+      selectedSupportingPapers:
+          selectedTech != null ? _fetchedSupportingPapers[selectedTech.id] : null,
+      isLoadingSupportingPapers:
+          selectedTech != null && _loadingSupportingPaperIds.contains(selectedTech.id),
+      supportingPapersError:
+          selectedTech != null ? _supportingPaperErrors[selectedTech.id] : null,
+      onRetrySupportingPapers:
+          selectedTech != null ? () => _ensureFullSupportingPapersLoaded(selectedTech) : null,
+      onSelectTech: _selectTech,
+      onOpenPaper: _openSupportingPaperRef,
     );
   }
 
   Widget _buildLimitationsTab() {
-    final lims = _insights.researchLimitations;
-
-    if (lims.isEmpty) {
-      return _buildEmptySection(
-        icon: Icons.warning_amber_rounded,
-        title: 'No documented limitations',
-        message: 'No author-stated limitations detected in the retrieved paper set.',
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Documented Research Limitations',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Author-acknowledged constraints and boundary conditions extracted from retrieved abstracts.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-        ),
-        const SizedBox(height: 14),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: lims.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final lim = lims[index];
-            return Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          lim.limitationType,
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF92400E)),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          lim.attributionType,
-                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF92400E)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    lim.summary,
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: Color(0xFF1E293B)),
-                  ),
-                  const SizedBox(height: 8),
-                  if (lim.abstractExcerpt.isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: const Border(left: BorderSide(color: Color(0xFFD97706), width: 3)),
-                      ),
-                      child: Text(
-                        '"${lim.abstractExcerpt}"',
-                        style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 11.5, color: Color(0xFF334155)),
-                      ),
-                    ),
-                  const SizedBox(height: 10),
-                  ActionChip(
-                    avatar: const Icon(Icons.menu_book, size: 13),
-                    label: Text(
-                      'Paper: ${lim.paperTitle.length > 35 ? '${lim.paperTitle.substring(0, 32)}...' : lim.paperTitle}',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    onPressed: () => _navigateToPaper(lim.paperId),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ],
+    return InsightsLimitationsSection(
+      limitations: _insights.researchLimitations,
+      onOpenPaper: _openLimitationPaper,
     );
   }
 

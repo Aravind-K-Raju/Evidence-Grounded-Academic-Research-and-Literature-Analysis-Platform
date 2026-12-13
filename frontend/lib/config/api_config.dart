@@ -4,6 +4,8 @@ class ApiConfig {
 
   static const String dashboardEndpoint = '$baseUrl/api/dashboard';
   static const String dashboardInsightsEndpoint = '$baseUrl/api/dashboard/insights';
+  static String technologySupportingPapersEndpoint(String techId) =>
+      '$dashboardInsightsEndpoint/technologies/${Uri.encodeComponent(techId)}/papers';
   static const String searchEndpoint = '$baseUrl/api/search';
   static const String federatedSearchEndpoint = '$baseUrl/api/search/federated';
   static const String papersEndpoint = '$baseUrl/api/papers';

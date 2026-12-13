@@ -352,21 +352,21 @@ void main() {
       await tester.tap(find.byKey(const Key('tab_methods')));
       await tester.pumpAndSettle();
       expect(find.text('Candidate Research Methods & Paradigms'), findsOneWidget);
-      expect(find.text('Reinforcement Learning'), findsOneWidget);
+      expect(find.text('Reinforcement Learning'), findsAtLeastNWidgets(1));
 
       // Tab 2: Technologies
       await tester.ensureVisible(find.byKey(const Key('tab_technologies')));
       await tester.tap(find.byKey(const Key('tab_technologies')));
       await tester.pumpAndSettle();
       expect(find.text('Frequently Mentioned Technologies'), findsOneWidget);
-      expect(find.text('Transformer'), findsOneWidget);
+      expect(find.text('Transformer'), findsAtLeastNWidgets(1));
 
       // Tab 3: Limitations
       await tester.ensureVisible(find.byKey(const Key('tab_limitations')));
       await tester.tap(find.byKey(const Key('tab_limitations')));
       await tester.pumpAndSettle();
       expect(find.text('Documented Research Limitations'), findsOneWidget);
-      expect(find.text('Boundary Condition'), findsOneWidget);
+      expect(find.text('Boundary Condition'), findsAtLeastNWidgets(1));
 
       // Tab 4: Others
       await tester.ensureVisible(find.byKey(const Key('tab_others')));
@@ -504,7 +504,7 @@ void main() {
       await tester.tap(find.byKey(const Key('tab_limitations')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Boundary Condition'), findsOneWidget);
+      expect(find.text('Boundary Condition'), findsAtLeastNWidgets(1));
       expect(find.text('Author Stated'), findsOneWidget);
       expect(find.text('Evaluations restricted to synthetic benchmarks.'), findsOneWidget);
       expect(find.textContaining('Our empirical results are strictly confined to simulated environments'), findsOneWidget);

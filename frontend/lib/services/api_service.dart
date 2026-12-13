@@ -292,4 +292,40 @@ class ApiService {
       throw ApiException('Unable to fetch research insights: $e');
     }
   }
+
+  // Fetch all unique corpus supporting papers for a selected technology/method
+  Future<List<SupportingPaperRef>> fetchTechnologySupportingPapers(String techId) async {
+    try {
+      final uri = Uri.parse(ApiConfig.technologySupportingPapersEndpoint(techId));
+      var response = await _client.get(uri, headers: _headers).timeout(timeoutDuration);
+
+      if (response.statusCode == 401) {
+        final refreshed = await _authService.refreshTokens();
+        if (refreshed) {
+          response = await _client.get(uri, headers: _headers).timeout(timeoutDuration);
+        }
+      }
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> data = jsonDecode(utf8.decode(response.bodyBytes));
+        final rawPapers = data['papers'] as List<dynamic>? ?? [];
+        return rawPapers
+            .map((p) => SupportingPaperRef.fromJson(p as Map<String, dynamic>))
+            .toList();
+      } else if (response.statusCode == 404) {
+        throw ApiException('Supporting papers for "$techId" were not found.', 404);
+      } else if (response.statusCode == 401) {
+        await _handleSessionExpiration();
+        throw ApiException('Your session has expired. Please sign in again.', 401);
+      } else {
+        throw ApiException(
+          'Failed to load supporting papers (Server returned ${response.statusCode})',
+          response.statusCode,
+        );
+      }
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Unable to fetch supporting papers: $e');
+    }
+  }
 }

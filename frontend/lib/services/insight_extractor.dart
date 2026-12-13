@@ -84,7 +84,25 @@ class InsightExtractor {
     },
   ];
 
-  static ResearchInsights extract(List<Paper> papers) {
+  static String _paperKey(Paper p) {
+    if (p.id > 0) return 'id:${p.id}';
+    if (p.openalexId != null && p.openalexId!.trim().isNotEmpty) {
+      return 'oa:${p.openalexId!.trim()}';
+    }
+    return 'title:${p.title.trim().toLowerCase()}|${p.publicationYear ?? ''}';
+  }
+
+  static ResearchInsights extract(List<Paper> rawPapers) {
+    // Deduplicate input papers by unique paper key so paper counts, year counts,
+    // and limitation records never double-count duplicate paper entries.
+    final List<Paper> papers = [];
+    final Set<String> seenInputKeys = {};
+    for (final p in rawPapers) {
+      if (seenInputKeys.add(_paperKey(p))) {
+        papers.add(p);
+      }
+    }
+
     if (papers.isEmpty) {
       return ResearchInsights(
         corpusOverview: CorpusOverview(
@@ -175,6 +193,7 @@ class InsightExtractor {
     );
 
     // 5. Technologies & Methods extracted from retrieved titles and abstracts
+    // Deduplicate input papers by unique paper key when counting paper prevalence.
     final List<TechnologyInsight> technologies = [];
     int techIdCounter = 0;
     for (final tech in _techCatalog) {
@@ -183,12 +202,18 @@ class InsightExtractor {
       final regex = RegExp(tech['pattern'] as String, caseSensitive: false);
 
       final List<SupportingPaperRef> matchingPapers = [];
+      final Set<String> seenPaperKeys = {};
+      final Map<int, int> techYearCounts = {};
       String sampleExcerpt = '';
 
       for (final p in papers) {
+        final paperKey = _paperKey(p);
+        if (seenPaperKeys.contains(paperKey)) continue;
+
         final textToSearch = '${p.title} ${p.abstractText ?? ''}';
         final match = regex.firstMatch(textToSearch);
         if (match != null) {
+          seenPaperKeys.add(paperKey);
           matchingPapers.add(
             SupportingPaperRef(
               paperId: p.id,
@@ -197,6 +222,10 @@ class InsightExtractor {
               venue: p.venue,
             ),
           );
+          if (p.publicationYear != null && p.publicationYear! > 1900) {
+            techYearCounts[p.publicationYear!] =
+                (techYearCounts[p.publicationYear!] ?? 0) + 1;
+          }
           if (sampleExcerpt.isEmpty && p.abstractText != null) {
             final sentences = p.abstractText!.split(RegExp(r'(?<=[.!?])\s+'));
             for (final s in sentences) {
@@ -211,6 +240,11 @@ class InsightExtractor {
 
       if (matchingPapers.isNotEmpty) {
         final pct = (matchingPapers.length / papers.length) * 100.0;
+        final sortedTechYears = techYearCounts.keys.toList()..sort();
+        final techYearDist = sortedTechYears
+            .map((y) => YearDistributionItem(year: y, count: techYearCounts[y]!))
+            .toList();
+
         technologies.add(
           TechnologyInsight(
             id: 'tech_${++techIdCounter}',
@@ -219,19 +253,30 @@ class InsightExtractor {
             paperCount: matchingPapers.length,
             percentageOfCorpus: double.parse(pct.toStringAsFixed(1)),
             samplePapers: matchingPapers,
+            yearDistribution: techYearDist,
             contextSample: sampleExcerpt.isNotEmpty
                 ? sampleExcerpt
                 : 'Identified in ${matchingPapers.length} retrieved papers.',
-            cautionaryNote: 'Mention frequencies denote prevalence across the retrieved result set, not global superiority.',
+            cautionaryNote:
+                'Counts represent unique retrieved papers matching abstract/title vocabulary, not mention volume or empirical superiority.',
           ),
         );
       }
     }
+    technologies.sort((a, b) => b.paperCount.compareTo(a.paperCount));
 
     // 6. Limitations extraction from retrieved abstracts
     final List<ResearchLimitation> limitations = [];
-    final limitationRegex = RegExp(
-      r'\b(limitation|limitations|constrained|constraints|boundary|rely on|relies on|lack of|lacks|challenging|bottleneck|future work)\b',
+    final boundaryRegex = RegExp(
+      r'\b(limitation|limitations|constrained|constraints|confined|boundary|fails?\s+to|struggles?)\b',
+      caseSensitive: false,
+    );
+    final dependencyRegex = RegExp(
+      r'\b(rely on|relies on|lack of|lacks|challenging|bottleneck|future work)\b',
+      caseSensitive: false,
+    );
+    final firstPersonRegex = RegExp(
+      r'\b(our|we|this work|this study|this paper)\b',
       caseSensitive: false,
     );
     int limCounter = 0;
@@ -240,17 +285,24 @@ class InsightExtractor {
       if (abs != null && abs.trim().isNotEmpty) {
         final sentences = abs.split(RegExp(r'(?<=[.!?])\s+'));
         for (final s in sentences) {
-          if (limitationRegex.hasMatch(s) && s.length > 20) {
+          final isBoundary = boundaryRegex.hasMatch(s);
+          final isDependency = dependencyRegex.hasMatch(s);
+          if ((isBoundary || isDependency) && s.length > 20) {
+            final isAuthorStated = firstPersonRegex.hasMatch(s);
             limitations.add(
               ResearchLimitation(
                 id: 'lim_${++limCounter}',
-                limitationType: 'Boundary Condition / Limitation',
+                limitationType: isBoundary
+                    ? 'Boundary Condition / Limitation'
+                    : 'Empirical Scope Boundary',
                 summary: s.trim(),
                 abstractExcerpt: s.trim(),
                 paperId: p.id,
                 paperTitle: p.title,
                 publicationYear: p.publicationYear,
-                attributionType: 'Author-Reported (Heuristic)',
+                attributionType: isAuthorStated
+                    ? 'Author-Reported (Heuristic)'
+                    : 'Inferred Scope (Heuristic)',
               ),
             );
             break;

@@ -38,6 +38,7 @@ CANDIDATE_POOL_MULTIPLIER = int(os.getenv("CANDIDATE_POOL_MULTIPLIER", "4"))
 
 MAX_QUERY_LENGTH = 5000
 
+
 # Authentication Configuration
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 if not JWT_SECRET_KEY:

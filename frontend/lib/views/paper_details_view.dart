@@ -6,11 +6,13 @@ import '../utils/url_launcher_util.dart';
 class PaperDetailsView extends StatefulWidget {
   final int paperId;
   final Paper? initialPaper;
+  final ApiService? apiService;
 
   const PaperDetailsView({
     super.key,
     required this.paperId,
     this.initialPaper,
+    this.apiService,
   });
 
   @override
@@ -18,12 +20,13 @@ class PaperDetailsView extends StatefulWidget {
 }
 
 class _PaperDetailsViewState extends State<PaperDetailsView> {
-  final ApiService _apiService = ApiService();
+  late final ApiService _apiService;
   late Future<Paper> _paperFuture;
 
   @override
   void initState() {
     super.initState();
+    _apiService = widget.apiService ?? ApiService();
     _loadPaper();
   }
 

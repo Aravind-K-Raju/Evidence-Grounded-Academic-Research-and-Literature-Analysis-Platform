@@ -218,3 +218,127 @@ def test_insight_service_missing_and_malformed_metadata():
     assert insights.research_gaps[0].supporting_papers[0].paper_id == p3.id
 
     sparse_db.close()
+
+
+def test_insight_service_technology_year_distribution_and_unique_papers():
+    """Verify unique paper counting, yearly breakdown, and limitation categorization without fabricated years."""
+    sqlite_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=sqlite_engine)
+    SqliteSession = sessionmaker(bind=sqlite_engine)
+    db = SqliteSession()
+
+    p1 = Paper(
+        title="Transformer Paper 2024",
+        abstract="Transformer models and another transformer block improve accuracy. Our method fails to generalize to unseen sensors.",
+        publication_year=2024,
+        venue="ICLR",
+    )
+    p2 = Paper(
+        title="Transformer Paper 2025",
+        abstract="We adapt a transformer encoder for ranking. Existing approaches struggle with long sequences.",
+        publication_year=2025,
+        venue="NeurIPS",
+    )
+    p3 = Paper(
+        title="Transformer Paper Missing Year",
+        abstract="A transformer architecture evaluated on graphs.",
+        publication_year=None,
+        venue=None,
+    )
+    db.add_all([p1, p2, p3])
+    db.commit()
+
+    service = InsightService(db)
+    insights = service.get_insights(force_refresh=True)
+
+    transformer = next((t for t in insights.technologies_and_methods if t.name == "Transformer"), None)
+    assert transformer is not None
+    # Each matching paper counted once even with multiple occurrences in p1
+    assert transformer.paper_count == 3
+    # Year distribution includes only papers with valid publication_year (no fabricated year for p3)
+    yr_map = {y.year: y.count for y in transformer.year_distribution}
+    assert yr_map == {2024: 1, 2025: 1}
+
+    # Verify limitation categories & attribution types
+    lim_by_pid = {l.paper_id: l for l in insights.research_limitations}
+    assert lim_by_pid[p1.id].limitation_type == "Author-Stated Limitation"
+    assert lim_by_pid[p1.id].attribution_type == "Author Stated"
+    assert lim_by_pid[p1.id].publication_year == 2024
+
+    assert lim_by_pid[p2.id].limitation_type == "Empirical Scope Boundary"
+    assert lim_by_pid[p2.id].attribution_type == "Empirical Scope"
+    assert lim_by_pid[p2.id].publication_year == 2025
+
+    # Reset singleton cache so subsequent live-DB tests recompute against MySQL
+    InsightService._cached_insights = None
+    db.close()
+
+
+def test_get_technology_supporting_papers_complete_and_unique():
+    """Verify targeted supporting-paper endpoint returns all unique matches without truncating to sample size."""
+    # Isolated unit test with 6 matching papers (> 4 sample cap)
+    sqlite_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=sqlite_engine)
+    SqliteSession = sessionmaker(bind=sqlite_engine)
+    db = SqliteSession()
+
+    for idx in range(6):
+        db.add(
+            Paper(
+                title=f"Transformer Scaling Study {idx}",
+                abstract="Transformer attention and another transformer block.",
+                publication_year=2020 + (idx % 3),
+                venue="ICML",
+            )
+        )
+    db.add(
+        Paper(
+            title="Unrelated Graph Paper",
+            abstract="Classical shortest-path graph algorithms without deep learning.",
+            publication_year=2021,
+            venue="SODA",
+        )
+    )
+    db.commit()
+
+    InsightService._cached_insights = None
+    service = InsightService(db)
+    summary = service.get_insights(force_refresh=True)
+    transformer = next(t for t in summary.technologies_and_methods if t.name == "Transformer")
+    assert transformer.paper_count == 6
+    assert len(transformer.sample_papers) == 4  # Summary stays compact
+
+    full_resp = service.get_technology_supporting_papers(transformer.id)
+    assert full_resp is not None
+    assert full_resp.paper_count == 6
+    assert len(full_resp.papers) == 6
+    assert len({p.paper_id for p in full_resp.papers}) == 6
+    assert service.get_technology_supporting_papers("tech-does-not-exist") is None
+
+    InsightService._cached_insights = None
+    db.close()
+
+    # Live endpoint check on MySQL corpus
+    summary_res = client.get("/api/dashboard/insights")
+    assert summary_res.status_code == 200
+    techs = summary_res.json()["technologies_and_methods"]
+    large_tech = next((t for t in techs if t["paper_count"] > len(t["sample_papers"])), techs[0])
+
+    papers_res = client.get(f"/api/dashboard/insights/technologies/{large_tech['id']}/papers")
+    assert papers_res.status_code == 200
+    payload = papers_res.json()
+    assert payload["id"] == large_tech["id"]
+    assert payload["paper_count"] == large_tech["paper_count"]
+    assert len(payload["papers"]) == large_tech["paper_count"]
+    assert len({p["paper_id"] for p in payload["papers"]}) == payload["paper_count"]
+
+    not_found_res = client.get("/api/dashboard/insights/technologies/tech-unknown-item/papers")
+    assert not_found_res.status_code == 404

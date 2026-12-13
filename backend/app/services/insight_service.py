@@ -14,6 +14,7 @@ from app.schemas.insights import (
     SupportingPaperRef,
     ResearchGap,
     TechnologyInsight,
+    TechnologySupportingPapersResponse,
     ResearchLimitation,
     ResearchInsightsResponse,
 )
@@ -369,30 +370,91 @@ class InsightService:
 
         return gaps
 
+    @staticmethod
+    def _build_tech_id(name: str) -> str:
+        return f"tech-{name.lower().replace(' ', '-').replace('/', '-')}"
+
+    def _find_matching_papers_for_item(
+        self, item: Dict[str, str], papers: List[Tuple]
+    ) -> Tuple[List[Tuple[int, str, Optional[int], Optional[str]]], Dict[int, int], str]:
+        """Match a catalog entry against unique corpus papers using the shared abstract regex."""
+        regex = re.compile(item["pattern"], re.IGNORECASE)
+        matching_papers: List[Tuple[int, str, Optional[int], Optional[str]]] = []
+        seen_paper_ids = set()
+        year_counts: Dict[int, int] = {}
+        context_snippet = ""
+
+        for p_id, title, abstract, year, venue in papers:
+            if p_id in seen_paper_ids or not abstract:
+                continue
+            match = regex.search(abstract)
+            if match:
+                seen_paper_ids.add(p_id)
+                matching_papers.append((p_id, title, year, venue))
+                if year is not None and year > 1900:
+                    year_counts[int(year)] = year_counts.get(int(year), 0) + 1
+                if not context_snippet:
+                    start = max(0, abstract.rfind(".", 0, match.start()) + 1)
+                    end = abstract.find(".", match.end())
+                    if end == -1:
+                        end = len(abstract)
+                    else:
+                        end = end + 1
+                    context_snippet = abstract[start:end].strip()
+
+        matching_papers.sort(key=lambda rec: (-(rec[2] or 0), rec[0]))
+        return matching_papers, year_counts, context_snippet
+
+    def get_technology_supporting_papers(
+        self, tech_id: str
+    ) -> Optional[TechnologySupportingPapersResponse]:
+        """Retrieve all unique matching corpus papers for a catalog technology or method ID."""
+        catalog_item = next(
+            (item for item in TECHNOLOGY_CATALOG if self._build_tech_id(item["name"]) == tech_id),
+            None,
+        )
+        if catalog_item is None:
+            return None
+
+        paper_records = (
+            self.db.query(
+                Paper.id,
+                Paper.title,
+                Paper.abstract,
+                Paper.publication_year,
+                Paper.venue,
+            )
+            .filter(Paper.abstract.isnot(None))
+            .all()
+        )
+        matching_papers, _, _ = self._find_matching_papers_for_item(
+            catalog_item, paper_records
+        )
+        refs = [
+            SupportingPaperRef(
+                paper_id=pid,
+                title=ptitle,
+                publication_year=pyr,
+                venue=pven,
+            )
+            for pid, ptitle, pyr, pven in matching_papers
+        ]
+        return TechnologySupportingPapersResponse(
+            id=self._build_tech_id(catalog_item["name"]),
+            name=catalog_item["name"],
+            category=catalog_item["category"],
+            paper_count=len(refs),
+            papers=refs,
+        )
+
     def _extract_technologies(self, papers: List[Tuple], total_corpus_size: int) -> List[TechnologyInsight]:
-        """Identify frequently mentioned models, methods, and architectures traceable to papers."""
+        """Identify frequently mentioned models, methods, and architectures traceable to unique papers."""
         tech_insights: List[TechnologyInsight] = []
 
         for item in TECHNOLOGY_CATALOG:
-            regex = re.compile(item["pattern"], re.IGNORECASE)
-            matching_papers: List[Tuple] = []
-            context_snippet = ""
-
-            for p_id, title, abstract, year, venue in papers:
-                if not abstract:
-                    continue
-                match = regex.search(abstract)
-                if match:
-                    matching_papers.append((p_id, title, year, venue))
-                    if not context_snippet:
-                        # Extract full sentence containing the match for authentic context
-                        start = max(0, abstract.rfind(".", 0, match.start()) + 1)
-                        end = abstract.find(".", match.end())
-                        if end == -1:
-                            end = len(abstract)
-                        else:
-                            end = end + 1
-                        context_snippet = abstract[start:end].strip()
+            matching_papers, year_counts, context_snippet = self._find_matching_papers_for_item(
+                item, papers
+            )
 
             count = len(matching_papers)
             if count > 0:
@@ -406,15 +468,20 @@ class InsightService:
                     )
                     for pid, ptiltle, pyr, pven in matching_papers[:4]
                 ]
+                year_distribution = [
+                    YearDistributionItem(year=yr, count=year_counts[yr])
+                    for yr in sorted(year_counts.keys())
+                ]
 
                 tech_insights.append(
                     TechnologyInsight(
-                        id=f"tech-{item['name'].lower().replace(' ', '-').replace('/', '-')}",
+                        id=self._build_tech_id(item["name"]),
                         name=item["name"],
                         category=item["category"],
                         paper_count=count,
                         percentage_of_corpus=pct,
                         sample_papers=sample_refs,
+                        year_distribution=year_distribution,
                         context_sample=context_snippet or f"Frequently mentioned across {count} corpus papers.",
                         cautionary_note=(
                             "Prevalence of mention indicates active scholarly interest in this methodology within the local corpus; "

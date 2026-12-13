@@ -171,6 +171,7 @@ class TechnologyInsight {
   final int paperCount;
   final double percentageOfCorpus;
   final List<SupportingPaperRef> samplePapers;
+  final List<YearDistributionItem> yearDistribution;
   final String contextSample;
   final String cautionaryNote;
 
@@ -181,12 +182,32 @@ class TechnologyInsight {
     required this.paperCount,
     required this.percentageOfCorpus,
     required this.samplePapers,
+    this.yearDistribution = const [],
     required this.contextSample,
     required this.cautionaryNote,
   });
 
+  /// Returns explicit year distribution when provided, or aggregates available
+  /// publication years strictly from [samplePapers] without inventing missing years.
+  List<YearDistributionItem> get resolvedYearDistribution {
+    if (yearDistribution.isNotEmpty) return yearDistribution;
+    final Map<int, int> counts = {};
+    final Set<String> seenKeys = {};
+    for (final sp in samplePapers) {
+      final key = sp.paperId > 0 ? 'id:${sp.paperId}' : 'title:${sp.title.toLowerCase()}';
+      if (!seenKeys.add(key)) continue;
+      final yr = sp.publicationYear;
+      if (yr != null && yr > 1900) {
+        counts[yr] = (counts[yr] ?? 0) + 1;
+      }
+    }
+    final years = counts.keys.toList()..sort();
+    return years.map((y) => YearDistributionItem(year: y, count: counts[y]!)).toList();
+  }
+
   factory TechnologyInsight.fromJson(Map<String, dynamic> json) {
     final rawSamples = json['sample_papers'] as List<dynamic>? ?? [];
+    final rawYears = json['year_distribution'] as List<dynamic>? ?? [];
     return TechnologyInsight(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
@@ -195,6 +216,9 @@ class TechnologyInsight {
       percentageOfCorpus: (json['percentage_of_corpus'] as num?)?.toDouble() ?? 0.0,
       samplePapers: rawSamples
           .map((p) => SupportingPaperRef.fromJson(p as Map<String, dynamic>))
+          .toList(),
+      yearDistribution: rawYears
+          .map((y) => YearDistributionItem.fromJson(y as Map<String, dynamic>))
           .toList(),
       contextSample: json['context_sample'] as String? ?? '',
       cautionaryNote: json['cautionary_note'] as String? ?? '',

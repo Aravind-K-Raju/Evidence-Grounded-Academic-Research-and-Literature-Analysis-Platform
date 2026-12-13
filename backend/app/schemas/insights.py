@@ -46,11 +46,26 @@ class TechnologyInsight(BaseModel):
     id: str = Field(..., description="Unique ID for technology/method insight")
     name: str = Field(..., description="Standardized technology, model family, or method name")
     category: str = Field(..., description="Taxonomy classification (Architecture, Paradigm, etc.)")
-    paper_count: int = Field(..., description="Number of corpus papers discussing this technology")
+    paper_count: int = Field(..., description="Number of unique corpus papers discussing this technology")
     percentage_of_corpus: float = Field(..., description="Proportion of corpus mentioning this method")
     sample_papers: List[SupportingPaperRef] = Field(..., description="Traceable supporting papers")
+    year_distribution: List[YearDistributionItem] = Field(
+        default_factory=list,
+        description="Unique supporting paper counts grouped by available publication year",
+    )
     context_sample: str = Field(..., description="Verbatim excerpt illustrating contextual usage")
     cautionary_note: str = Field(..., description="Warning against interpreting mention as benchmark superiority")
+
+
+class TechnologySupportingPapersResponse(BaseModel):
+    id: str = Field(..., description="Unique ID for technology/method insight")
+    name: str = Field(..., description="Standardized technology, model family, or method name")
+    category: str = Field(..., description="Taxonomy classification")
+    paper_count: int = Field(..., description="Total unique supporting papers matching this entry")
+    papers: List[SupportingPaperRef] = Field(
+        default_factory=list,
+        description="Complete deduplicated list of matching corpus paper references",
+    )
 
 class ResearchLimitation(BaseModel):
     id: str = Field(..., description="Unique ID for limitation entry")
