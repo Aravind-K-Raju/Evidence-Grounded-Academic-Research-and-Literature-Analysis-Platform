@@ -60,5 +60,20 @@ OPENALEX_CACHE_MAX_ENTRIES = int(os.getenv("OPENALEX_CACHE_MAX_ENTRIES", "200"))
 
 # Federated Search Configuration
 DEFAULT_FEDERATED_CANDIDATE_POOL = int(os.getenv("FEDERATED_CANDIDATE_POOL", "20"))
+DEFAULT_FEDERATED_RERANK_POOL = int(os.getenv("FEDERATED_RERANK_POOL", "100"))
+DEFAULT_OPENALEX_MIN_ELIGIBLE = int(os.getenv("OPENALEX_MIN_ELIGIBLE", "5"))
+
+# Temporary PDF Search Extraction Configuration
+MAX_PDF_FILE_SIZE_BYTES = int(os.getenv("MAX_PDF_FILE_SIZE_BYTES", str(15 * 1024 * 1024)))
+MAX_PDF_PAGE_COUNT = int(os.getenv("MAX_PDF_PAGE_COUNT", "60"))
+MAX_PDF_EXTRACT_SECONDS = float(os.getenv("MAX_PDF_EXTRACT_SECONDS", "15.0"))
+MIN_PDF_TEXT_CHARS = int(os.getenv("MIN_PDF_TEXT_CHARS", "150"))
+MAX_LLM_INPUT_CHARS = int(os.getenv("MAX_LLM_INPUT_CHARS", "8000"))
+DEFAULT_PDF_SEARCH_TOP_K = int(os.getenv("DEFAULT_PDF_SEARCH_TOP_K", "15"))
+
+# Optional Gemini LLM Configuration for Research-Topic/Problem Query Preparation
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+GEMINI_MODEL_NAME = os.getenv("GEMINI_MODEL_NAME", "gemini-2.5-flash")
+GEMINI_TIMEOUT_SECONDS = int(os.getenv("GEMINI_TIMEOUT_SECONDS", "15"))
 
 

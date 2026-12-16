@@ -15,20 +15,33 @@ from app.models.paper import Paper
 logger = logging.getLogger(__name__)
 
 
+MAX_RERANKER_KEYWORDS_COUNT = 6
+MAX_RERANKER_KEYWORDS_CHARS = 120
+
+
 def build_reranker_document_text(paper: Any) -> str:
     """
     Constructs the contextual document text for the cross-encoder reranker.
-    Uses title and abstract, which provide the core semantic content for pair scoring.
+    Places Title and Abstract first so the core research topic and problem fit within
+    the 512-token window without being crowded out by long keyword lists.
     """
     title = getattr(paper, "title", "") or ""
     abstract = getattr(paper, "abstract", "") or ""
     keywords = getattr(paper, "keywords", "") or ""
 
     parts = [f"Title: {title.strip()}"]
-    if keywords.strip():
-        parts.append(f"Keywords: {keywords.strip()}")
     if abstract.strip():
         parts.append(f"Abstract: {abstract.strip()}")
+
+    cleaned_kw = keywords.strip()
+    if cleaned_kw:
+        kw_items = [k.strip() for k in cleaned_kw.split(",") if k.strip()]
+        if len(kw_items) > MAX_RERANKER_KEYWORDS_COUNT:
+            cleaned_kw = ", ".join(kw_items[:MAX_RERANKER_KEYWORDS_COUNT])
+        if len(cleaned_kw) > MAX_RERANKER_KEYWORDS_CHARS:
+            cleaned_kw = cleaned_kw[:MAX_RERANKER_KEYWORDS_CHARS].rsplit(",", 1)[0].strip() or cleaned_kw[:MAX_RERANKER_KEYWORDS_CHARS].strip()
+        if cleaned_kw:
+            parts.append(f"Keywords: {cleaned_kw}")
 
     return "\n".join(parts)
 

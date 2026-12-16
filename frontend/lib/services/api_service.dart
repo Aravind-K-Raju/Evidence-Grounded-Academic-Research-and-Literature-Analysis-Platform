@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/dashboard_data.dart';
@@ -326,6 +327,64 @@ class ApiService {
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('Unable to fetch supporting papers: $e');
+    }
+  }
+
+  // Execute PDF-Based Research Search (Temporary multipart upload; never persisted)
+  Future<SearchResultResponse> searchByPdf({
+    required Uint8List pdfBytes,
+    required String filename,
+    String mode = 'federated',
+    int topK = 15,
+  }) async {
+    Future<http.Response> sendMultipart() async {
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse(ApiConfig.pdfSearchEndpoint),
+      );
+      request.headers.addAll(_authService.authHeaders);
+      request.fields['mode'] = mode;
+      request.fields['top_k'] = topK.toString();
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          pdfBytes,
+          filename: filename,
+        ),
+      );
+      final streamed = await _client.send(request).timeout(timeoutDuration);
+      return http.Response.fromStream(streamed);
+    }
+
+    try {
+      var response = await sendMultipart();
+
+      if (response.statusCode == 401) {
+        final refreshed = await _authService.refreshTokens();
+        if (refreshed) {
+          response = await sendMultipart();
+        }
+      }
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> data = jsonDecode(utf8.decode(response.bodyBytes));
+        return SearchResultResponse.fromPdfJson(data);
+      } else if (response.statusCode == 401) {
+        await _handleSessionExpiration();
+        throw ApiException('Your session has expired. Please sign in again.', 401);
+      } else {
+        String errorMsg = 'PDF search failed (${response.statusCode})';
+        try {
+          final errBody = jsonDecode(utf8.decode(response.bodyBytes));
+          if (errBody is Map && errBody.containsKey('detail')) {
+            errorMsg = errBody['detail'].toString();
+          }
+        } catch (_) {}
+        throw ApiException(errorMsg, response.statusCode);
+      }
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('PDF search failed: $e');
     }
   }
 }

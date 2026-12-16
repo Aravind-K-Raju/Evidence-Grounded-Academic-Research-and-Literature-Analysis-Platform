@@ -553,3 +553,473 @@ def test_existing_search_modes_preserved():
     assert resp_hyb.json()["mode"] == "hybrid"
 
 
+# ============================================================================
+# 6. Candidate-Pool Fairness, Top-K > 30, and Rerank Query Tests
+# ============================================================================
+
+def test_federated_search_reranks_all_40_candidates_without_truncating_openalex_11_to_20():
+    """
+    With 20 local + 20 OpenAlex candidates and 0 duplicates, all 40 candidates must reach
+    the cross-encoder so OpenAlex ranks 11-20 are never dropped before reranking.
+    """
+    mock_hybrid = MagicMock()
+    mock_openalex = MagicMock()
+    mock_reranker = MagicMock()
+
+    local_results = [
+        HybridSearchResult(
+            paper=Paper(
+                id=100 + i,
+                title=f"Local Candidate {i}",
+                abstract="Local abstract text.",
+                doi=f"10.1000/local.{i}",
+            ),
+            hybrid_score=0.9 - i * 0.01,
+        )
+        for i in range(20)
+    ]
+    mock_hybrid.search_hybrid.return_value = local_results
+
+    oa_results = [
+        OpenAlexPaperResult(
+            openalex_id=f"https://openalex.org/W{200 + i}",
+            title=f"OpenAlex Candidate {i}",
+            abstract="OpenAlex abstract text.",
+            doi=f"https://doi.org/10.2000/oa.{i}",
+            source="OpenAlex",
+        )
+        for i in range(20)
+    ]
+    mock_openalex.search_works.return_value = LiveSearchResponse(
+        query="legal clause retrieval",
+        source="OpenAlex",
+        result_count=20,
+        limit=20,
+        papers=oa_results,
+    )
+
+    def _score_by_candidate(query, papers):
+        # Score OpenAlex candidates 10..19 highest to verify they were not dropped
+        scores = []
+        for p in papers:
+            if p.title.startswith("OpenAlex Candidate "):
+                idx = int(p.title.split()[-1])
+                scores.append(10.0 + idx if idx >= 10 else 1.0)
+            else:
+                scores.append(0.5)
+        return scores
+
+    mock_reranker.rerank_pairs.side_effect = _score_by_candidate
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+
+    res = service.search_federated(db=MagicMock(), query="legal clause retrieval", limit=15)
+
+    assert len(mock_reranker.rerank_pairs.call_args.kwargs["papers"]) == 40
+    assert res.result_count == 15
+    assert res.local_count == 20
+    assert res.openalex_count == 20
+    top_10_titles = [p.title for p in res.papers[:10]]
+    assert "OpenAlex Candidate 19" in top_10_titles
+    assert "OpenAlex Candidate 10" in top_10_titles
+
+
+def test_federated_search_supports_top_k_above_30_and_balanced_capping():
+    mock_hybrid = MagicMock()
+    mock_openalex = MagicMock()
+    mock_reranker = MagicMock()
+
+    # 1. Top-K = 40 with 40 local + 40 OpenAlex -> all 80 eligible, 40 returned
+    mock_hybrid.search_hybrid.return_value = [
+        HybridSearchResult(
+            paper=Paper(id=i + 1, title=f"Local Research Domain {i}", abstract="Abstract.", doi=f"10.1000/loc.{i}"),
+            hybrid_score=0.5,
+        )
+        for i in range(40)
+    ]
+    mock_openalex.search_works.return_value = LiveSearchResponse(
+        query="test",
+        source="OpenAlex",
+        result_count=40,
+        limit=40,
+        papers=[
+            OpenAlexPaperResult(
+                openalex_id=f"https://openalex.org/W{i}",
+                title=f"OpenAlex Empirical Study {i}",
+                abstract="Abstract.",
+                doi=f"https://doi.org/10.2000/oa40.{i}",
+                source="OpenAlex",
+            )
+            for i in range(40)
+        ],
+    )
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [float(len(papers) - idx) for idx in range(len(papers))]
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+    res_40 = service.search_federated(db=MagicMock(), query="test", limit=40)
+    assert len(mock_reranker.rerank_pairs.call_args.kwargs["papers"]) == 80
+    assert res_40.result_count == 40
+
+    # 2. Explicit smaller cap (e.g. max_rerank_pool=30, limit=15) still selects balanced 15+15
+    capped_service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+        max_rerank_pool=30,
+    )
+    capped_service.search_federated(db=MagicMock(), query="test", limit=15)
+    capped_papers = mock_reranker.rerank_pairs.call_args.kwargs["papers"]
+    assert len(capped_papers) == 30
+    assert sum(1 for p in capped_papers if p.source in ("local", "both")) == 15
+    assert sum(1 for p in capped_papers if p.source == "openalex") == 15
+
+
+def test_federated_search_deduplicates_before_reranking_and_handles_smaller_pool():
+    mock_hybrid = MagicMock()
+    mock_openalex = MagicMock()
+    mock_reranker = MagicMock()
+
+    mock_hybrid.search_hybrid.return_value = [
+        HybridSearchResult(
+            paper=Paper(id=1, title="Shared Paper Alpha", abstract="Abstract", doi="10.1000/shared"),
+            hybrid_score=0.9,
+        ),
+        HybridSearchResult(
+            paper=Paper(id=2, title="Local Unique Beta", abstract="Abstract"),
+            hybrid_score=0.8,
+        ),
+    ]
+    mock_openalex.search_works.return_value = LiveSearchResponse(
+        query="test",
+        source="OpenAlex",
+        result_count=2,
+        limit=20,
+        papers=[
+            OpenAlexPaperResult(
+                openalex_id="W1",
+                title="Shared Paper Alpha",
+                abstract="Abstract",
+                doi="https://doi.org/10.1000/shared",
+                source="OpenAlex",
+            ),
+            OpenAlexPaperResult(
+                openalex_id="W2",
+                title="OpenAlex Unique Gamma",
+                abstract="Abstract",
+                source="OpenAlex",
+            ),
+        ],
+    )
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [1.0, 2.0, 3.0]
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+    res = service.search_federated(db=MagicMock(), query="test", limit=15)
+
+    assert res.deduplicated_count == 1
+    assert len(mock_reranker.rerank_pairs.call_args.kwargs["papers"]) == 3
+    assert res.result_count == 3  # Pool smaller than top_k=15 returns exact 3 valid papers
+    assert res.papers[0].title == "OpenAlex Unique Gamma"
+    assert any(p.source == "both" for p in res.papers)
+
+
+# ============================================================================
+# 7. OpenAlex Low-Recall Fallback & Source-Count Transparency Tests (A-F, I)
+# ============================================================================
+
+from app.services.federated_deduplication import PdfSourceIdentity
+
+
+def test_openalex_self_match_exhaustion_triggers_single_fallback():
+    """Test A: Primary returns only self-match -> excluded -> single fallback runs -> uploaded paper stays excluded."""
+    identity = PdfSourceIdentity(
+        title="Semantic clause retrieval for trademark law using transformer encoders and lexical baselines: a cross-domain agri-robotics compliance case study",
+        doi="10.1038/s41598-026-43098-3",
+    )
+    mock_hybrid = MagicMock()
+    mock_hybrid.search_hybrid.return_value = [
+        HybridSearchResult(
+            paper=Paper(
+                id=i + 1,
+                title=f"Local Legal Corpus Study {i}",
+                abstract="Legal compliance.",
+                doi=f"10.1000/loc_a.{i}",
+            ),
+            hybrid_score=0.8 - i * 0.05,
+        )
+        for i in range(4)
+    ]
+
+    self_work = OpenAlexPaperResult(
+        openalex_id="W7133853426",
+        title="Semantic clause retrieval for trademark law using transformer encoders and lexical baselines: a cross-domain agri-robotics compliance case study",
+        abstract="Uploaded paper itself.",
+        doi="https://doi.org/10.1038/s41598-026-43098-3",
+        source="OpenAlex",
+    )
+    fallback_oa_papers = [
+        self_work,  # Must still be excluded if returned again in fallback
+        OpenAlexPaperResult(openalex_id="W11", title="Trademark Statute Clause Matching", abstract="Legal clause search.", doi="https://doi.org/10.1/oa11", source="OpenAlex"),
+        OpenAlexPaperResult(openalex_id="W12", title="Statutory Obligation Retrieval Benchmark", abstract="Statutory retrieval.", doi="https://doi.org/10.1/oa12", source="OpenAlex"),
+        OpenAlexPaperResult(openalex_id="W13", title="Regulatory Provision Discovery via Ontologies", abstract="Regulatory compliance.", doi="https://doi.org/10.1/oa13", source="OpenAlex"),
+        OpenAlexPaperResult(openalex_id="W14", title="Legal Exception Extraction From Statutes", abstract="Legal exceptions.", doi="https://doi.org/10.1/oa14", source="OpenAlex"),
+        OpenAlexPaperResult(openalex_id="W15", title="Judicial Norm Retrieval Across Ordinances", abstract="Norm retrieval.", doi="https://doi.org/10.1/oa15", source="OpenAlex"),
+    ]
+
+    mock_openalex = MagicMock()
+    mock_openalex.search_works.side_effect = [
+        LiveSearchResponse(query="primary", source="OpenAlex", result_count=1, limit=20, papers=[self_work]),
+        LiveSearchResponse(query="broad", source="OpenAlex", result_count=6, limit=20, papers=fallback_oa_papers),
+    ]
+
+    mock_reranker = MagicMock()
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [
+        5.0 if p.source == "openalex" else 1.0 for p in papers
+    ]
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+    res = service.search_federated(
+        db=MagicMock(),
+        query="semantic clause retrieval trademark law regulatory compliance",
+        broad_query="semantic clause retrieval legal statutes",
+        limit=15,
+        exclude_identity=identity,
+    )
+
+    assert mock_openalex.search_works.call_count == 2
+    assert mock_openalex.search_works.call_args_list[1].kwargs["query"] == "semantic clause retrieval legal statutes"
+    assert res.openalex_fallback_triggered is True
+    assert res.openalex_primary_count == 1
+    assert res.openalex_fallback_count == 6
+    assert res.openalex_excluded_self_count == 2
+    assert res.eligible_openalex_count == 5
+    assert res.eligible_local_count == 4
+    assert res.reranked_count == 9
+    assert res.result_count == 9
+    assert all(p.openalex_id != "W7133853426" for p in res.papers)
+    assert any(p.source == "openalex" for p in res.papers)
+
+
+def test_no_fallback_when_primary_openalex_results_sufficient():
+    """Test B: Sufficient eligible OpenAlex candidates on primary query -> zero fallback calls."""
+    mock_hybrid = MagicMock()
+    mock_hybrid.search_hybrid.return_value = []
+
+    primary_oa = [
+        OpenAlexPaperResult(
+            openalex_id=f"W{i}",
+            title=f"Distinct Legal Topic Paper {i * 1000}",
+            abstract="Legal retrieval.",
+            doi=f"https://doi.org/10.1000/suf.{i}",
+            source="OpenAlex",
+        )
+        for i in range(6)
+    ]
+    mock_openalex = MagicMock()
+    mock_openalex.search_works.return_value = LiveSearchResponse(
+        query="primary", source="OpenAlex", result_count=6, limit=20, papers=primary_oa
+    )
+    mock_reranker = MagicMock()
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [1.0] * len(papers)
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+    res = service.search_federated(
+        db=MagicMock(),
+        query="semantic clause retrieval legal statutes",
+        broad_query="legal clause retrieval",
+        limit=15,
+    )
+
+    assert mock_openalex.search_works.call_count == 1
+    assert res.openalex_fallback_triggered is False
+    assert res.openalex_fallback_count == 0
+    assert res.eligible_openalex_count == 6
+
+
+def test_no_fallback_when_broad_query_normalizes_to_primary():
+    """Test C: Identical normalized primary and broad queries -> no redundant fallback request."""
+    mock_hybrid = MagicMock()
+    mock_hybrid.search_hybrid.return_value = []
+    mock_openalex = MagicMock()
+    mock_openalex.search_works.return_value = LiveSearchResponse(
+        query="legal clause retrieval", source="OpenAlex", result_count=0, limit=20, papers=[]
+    )
+    mock_reranker = MagicMock()
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+    res = service.search_federated(
+        db=MagicMock(),
+        query="Legal Clause Retrieval",
+        broad_query="  legal   clause retrieval  ",
+        limit=15,
+    )
+
+    assert mock_openalex.search_works.call_count == 1
+    assert res.openalex_fallback_triggered is False
+    assert res.result_count == 0
+
+
+def test_fallback_deduplication_across_primary_fallback_and_local():
+    """Test D: Duplicate papers across primary, fallback, and local are merged before reranking."""
+    mock_hybrid = MagicMock()
+    mock_hybrid.search_hybrid.return_value = [
+        HybridSearchResult(
+            paper=Paper(id=1, title="Shared Local And Fallback Paper", abstract="Abstract", doi="10.1000/shared.loc"),
+            hybrid_score=0.9,
+        )
+    ]
+
+    oa_primary_dup = OpenAlexPaperResult(
+        openalex_id="W10",
+        title="Primary And Fallback Shared Paper",
+        abstract="Abstract.",
+        doi="https://doi.org/10.1000/shared.oa",
+        source="OpenAlex",
+    )
+    oa_local_dup = OpenAlexPaperResult(
+        openalex_id="W20",
+        title="Shared Local And Fallback Paper",
+        abstract="Abstract.",
+        doi="https://doi.org/10.1000/shared.loc",
+        source="OpenAlex",
+    )
+    oa_unique = OpenAlexPaperResult(
+        openalex_id="W30",
+        title="Unique Fallback Discovery Paper",
+        abstract="Abstract.",
+        doi="https://doi.org/10.1000/unique.oa",
+        source="OpenAlex",
+    )
+
+    mock_openalex = MagicMock()
+    mock_openalex.search_works.side_effect = [
+        LiveSearchResponse(query="primary", source="OpenAlex", result_count=1, limit=20, papers=[oa_primary_dup]),
+        LiveSearchResponse(query="broad", source="OpenAlex", result_count=3, limit=20, papers=[oa_primary_dup, oa_local_dup, oa_unique]),
+    ]
+    mock_reranker = MagicMock()
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [2.0] * len(papers)
+
+    service = FederatedSearchService(
+        hybrid_service=mock_hybrid,
+        openalex_service=mock_openalex,
+        reranker_service=mock_reranker,
+    )
+    res = service.search_federated(
+        db=MagicMock(),
+        query="specific legal query",
+        broad_query="broad legal query",
+        limit=15,
+    )
+
+    assert res.deduplicated_count == 2
+    assert res.reranked_count == 3
+    assert res.eligible_local_count == 1
+    assert res.eligible_openalex_count == 3  # 'both' (W20) + W10 + W30
+    assert len(mock_reranker.rerank_pairs.call_args.kwargs["papers"]) == 3
+
+
+def test_openalex_fallback_failure_completes_gracefully():
+    """Test E: Fallback timeout/failure completes gracefully with remaining candidates; primary failure skips fallback."""
+    mock_hybrid = MagicMock()
+    mock_hybrid.search_hybrid.return_value = [
+        HybridSearchResult(paper=Paper(id=1, title="Local Surviving Paper", abstract="Abstract"), hybrid_score=0.9)
+    ]
+    mock_reranker = MagicMock()
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [1.5] * len(papers)
+
+    # 1. Primary returns 0, fallback times out -> gracefully returns local paper with warning
+    mock_oa_fb_fail = MagicMock()
+    mock_oa_fb_fail.search_works.side_effect = [
+        LiveSearchResponse(query="primary", source="OpenAlex", result_count=0, limit=20, papers=[]),
+        OpenAlexTimeoutError("Fallback timed out"),
+    ]
+    svc1 = FederatedSearchService(hybrid_service=mock_hybrid, openalex_service=mock_oa_fb_fail, reranker_service=mock_reranker)
+    res1 = svc1.search_federated(db=MagicMock(), query="narrow query", broad_query="broad query", limit=15)
+    assert res1.openalex_fallback_triggered is True
+    assert res1.result_count == 1
+    assert res1.papers[0].source == "local"
+    assert any("fallback" in w.lower() for w in res1.warnings)
+
+    # 2. Primary itself fails -> fallback is NOT triggered
+    mock_oa_pri_fail = MagicMock()
+    mock_oa_pri_fail.search_works.side_effect = OpenAlexTimeoutError("Primary timed out")
+    svc2 = FederatedSearchService(hybrid_service=mock_hybrid, openalex_service=mock_oa_pri_fail, reranker_service=mock_reranker)
+    res2 = svc2.search_federated(db=MagicMock(), query="narrow query", broad_query="broad query", limit=15)
+    assert mock_oa_pri_fail.search_works.call_count == 1
+    assert res2.openalex_fallback_triggered is False
+    assert res2.result_count == 1
+
+
+def test_source_provenance_and_fallback_top_k_enforcement():
+    """Tests F & I: Provenance ('local', 'openalex', 'both') preserved and Top-K respected with fallback."""
+    identity = PdfSourceIdentity(title="Uploaded Self Paper", doi="10.1000/self")
+    mock_hybrid = MagicMock()
+    mock_hybrid.search_hybrid.return_value = [
+        HybridSearchResult(paper=Paper(id=1, title="Local Only Study", abstract="A", doi="10.1000/l1"), hybrid_score=0.9),
+        HybridSearchResult(paper=Paper(id=2, title="Cross Source Study", abstract="A", doi="10.1000/both"), hybrid_score=0.8),
+    ]
+    fallback_oa = [
+        OpenAlexPaperResult(openalex_id="W_SELF", title="Uploaded Self Paper", abstract="Self.", doi="https://doi.org/10.1000/self", source="OpenAlex"),
+        OpenAlexPaperResult(openalex_id="W_BOTH", title="Cross Source Study", abstract="A", doi="https://doi.org/10.1000/both", source="OpenAlex"),
+        *[
+            OpenAlexPaperResult(
+                openalex_id=f"W_FB_{i}",
+                title=f"OpenAlex Fallback Paper Number {i * 100}",
+                abstract="Relevant legal text.",
+                doi=f"https://doi.org/10.2000/fb.{i}",
+                source="OpenAlex",
+            )
+            for i in range(18)
+        ],
+    ]
+    mock_openalex = MagicMock()
+    mock_openalex.search_works.side_effect = [
+        LiveSearchResponse(query="primary", source="OpenAlex", result_count=0, limit=20, papers=[]),
+        LiveSearchResponse(query="broad", source="OpenAlex", result_count=20, limit=20, papers=fallback_oa),
+    ]
+    mock_reranker = MagicMock()
+    mock_reranker.rerank_pairs.side_effect = lambda query, papers: [
+        5.0 if p.source == "both" else (4.0 if p.source == "local" else 3.0) for p in papers
+    ]
+
+    svc = FederatedSearchService(hybrid_service=mock_hybrid, openalex_service=mock_openalex, reranker_service=mock_reranker)
+    res = svc.search_federated(
+        db=MagicMock(),
+        query="narrow query",
+        broad_query="broad query",
+        limit=15,
+        exclude_identity=identity,
+    )
+
+    assert res.result_count == 15
+    assert all(p.openalex_id != "W_SELF" for p in res.papers)
+    sources = {p.source for p in res.papers}
+    assert {"local", "both", "openalex"}.issubset(sources)
+    assert res.eligible_local_count == 2
+    assert res.eligible_openalex_count == 19
+    assert res.openalex_excluded_self_count == 1
+
+

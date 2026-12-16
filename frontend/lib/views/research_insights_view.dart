@@ -156,7 +156,7 @@ class _ResearchInsightsViewState extends State<ResearchInsightsView> {
       } else {
         response = await _apiService.searchPapers(
           trimmed,
-          inputType: _currentInputType ?? 'single_line',
+          inputType: (_currentInputType == 'pdf' ? 'single_line' : _currentInputType) ?? 'single_line',
           topK: _currentTopK ?? 10,
           mode: _currentMode,
         );

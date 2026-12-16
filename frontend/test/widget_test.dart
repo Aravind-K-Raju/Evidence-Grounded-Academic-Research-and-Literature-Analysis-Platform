@@ -69,30 +69,38 @@ void main() {
     expect(find.text('Please enter a research paragraph or abstract description'), findsOneWidget);
   });
 
-  testWidgets('SearchView renders retrieval mode selector with Lexical, Semantic, Hybrid and defaults to Lexical', (WidgetTester tester) async {
+  testWidgets('SearchView renders search method dropdown with Lexical, Semantic, Hybrid, Federated and defaults to Federated', (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: SearchView(),
       ),
     );
 
-    // Verify Retrieval Mode section is present with all three modes
-    expect(find.text('Retrieval Mode:'), findsOneWidget);
-    expect(find.text('Lexical'), findsOneWidget);
-    expect(find.text('Semantic'), findsOneWidget);
-    expect(find.text('Hybrid'), findsOneWidget);
+    // Verify Search Method dropdown defaults to Federated Search
+    expect(find.text('Search Method:'), findsOneWidget);
+    expect(find.byKey(const ValueKey('retrieval_mode_dropdown')), findsOneWidget);
+    expect(find.text('Federated Search'), findsOneWidget);
 
-    // Switch to Semantic retrieval mode
-    await tester.tap(find.text('Semantic'));
+    // Switch to Semantic Search
+    await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Semantic Search').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Semantic Search'), findsOneWidget);
 
-    // Switch to Hybrid retrieval mode
-    await tester.tap(find.text('Hybrid'));
+    // Switch to Hybrid Search
+    await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Hybrid Search').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Hybrid Search'), findsOneWidget);
 
-    // Switch back to Lexical mode
-    await tester.tap(find.text('Lexical'));
+    // Switch to Lexical Search
+    await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Lexical Search').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Lexical Search'), findsOneWidget);
   });
 
   test('Paper and SearchResultResponse JSON parsing with semantic_score', () {
@@ -869,31 +877,29 @@ void main() {
     expect(find.text('Rerank: 3.1200'), findsOneWidget);
   });
 
-  testWidgets('SearchView renders retrieval mode selector with Federated mode alongside Lexical, Semantic, Hybrid', (WidgetTester tester) async {
+  testWidgets('SearchView renders search method dropdown with Federated Search default alongside Hybrid, Semantic, Lexical', (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: SearchView(),
       ),
     );
 
-    // Verify all four modes are visible in the selector
-    expect(find.text('Retrieval Mode:'), findsOneWidget);
-    expect(find.text('Lexical'), findsOneWidget);
-    expect(find.text('Semantic'), findsOneWidget);
-    expect(find.text('Hybrid'), findsOneWidget);
-    expect(find.text('Federated'), findsOneWidget);
+    // Verify dropdown renders with Federated Search default
+    expect(find.text('Search Method:'), findsOneWidget);
+    expect(find.byKey(const ValueKey('retrieval_mode_dropdown')), findsOneWidget);
+    expect(find.text('Federated Search'), findsOneWidget);
 
-    // Switch to Federated mode
-    await tester.tap(find.text('Federated'));
+    // Open dropdown and verify all 4 modes
+    await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
     await tester.pumpAndSettle();
+    expect(find.text('Hybrid Search'), findsOneWidget);
+    expect(find.text('Semantic Search'), findsOneWidget);
+    expect(find.text('Lexical Search'), findsOneWidget);
 
-    // Switch to Hybrid mode
-    await tester.tap(find.text('Hybrid'));
+    // Switch to Hybrid Search
+    await tester.tap(find.text('Hybrid Search').last);
     await tester.pumpAndSettle();
-
-    // Switch back to Federated mode
-    await tester.tap(find.text('Federated'));
-    await tester.pumpAndSettle();
+    expect(find.text('Hybrid Search'), findsOneWidget);
   });
 
   testWidgets('PaperDetailsView renders OpenAlex live paper without attempting DB fetch', (WidgetTester tester) async {

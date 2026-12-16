@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 class ResearchInputType(str, Enum):
     SINGLE_LINE = "single_line"
     PARAGRAPH = "paragraph"
+    PDF = "pdf"
 
 class ResearchInput(BaseModel):
     text: str = Field(..., description="Cleaned and normalized research text")

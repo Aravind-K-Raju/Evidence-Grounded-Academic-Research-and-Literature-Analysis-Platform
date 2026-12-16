@@ -30,6 +30,23 @@ def test_build_reranker_document_text():
     assert text2 == "Title: Minimal Paper"
 
 
+def test_build_reranker_document_text_prioritizes_title_and_abstract_over_long_keywords():
+    long_kw = ", ".join([f"keyword_{i}" for i in range(15)])
+    p = _create_paper(
+        3,
+        "Statutory Clause Accessibility",
+        "Addresses retrieving legal obligations when users lack exact statutory terminology.",
+        long_kw,
+    )
+    text = build_reranker_document_text(p)
+    title_pos = text.index("Title:")
+    abstract_pos = text.index("Abstract:")
+    keywords_pos = text.index("Keywords:")
+    assert title_pos < abstract_pos < keywords_pos
+    assert "keyword_0" in text
+    assert "keyword_14" not in text
+
+
 def test_reranker_service_mocked_scoring():
     service = RerankerService(lazy_load=True, batch_size=2)
     mock_model = MagicMock()

@@ -77,7 +77,41 @@ class FederatedSearchResponse(BaseModel):
     openalex_count: int = Field(
         default=0,
         ge=0,
-        description="Number of raw candidates retrieved from OpenAlex"
+        description="Number of raw candidates retrieved from OpenAlex (primary + fallback)"
+    )
+    openalex_primary_count: int = Field(
+        default=0,
+        ge=0,
+        description="Number of raw OpenAlex candidates returned by the primary query"
+    )
+    openalex_fallback_count: int = Field(
+        default=0,
+        ge=0,
+        description="Number of raw OpenAlex candidates returned by the low-recall fallback query"
+    )
+    openalex_fallback_triggered: bool = Field(
+        default=False,
+        description="Whether a single broader OpenAlex fallback query was executed due to low eligible primary recall"
+    )
+    openalex_excluded_self_count: int = Field(
+        default=0,
+        ge=0,
+        description="Number of OpenAlex candidates excluded as exact uploaded-paper self-matches"
+    )
+    eligible_openalex_count: int = Field(
+        default=0,
+        ge=0,
+        description="Eligible OpenAlex-backed candidates remaining after deduplication and self-match exclusion"
+    )
+    eligible_local_count: int = Field(
+        default=0,
+        ge=0,
+        description="Eligible local-backed candidates remaining after deduplication and self-match exclusion"
+    )
+    reranked_count: int = Field(
+        default=0,
+        ge=0,
+        description="Number of combined eligible candidates evaluated by the cross-encoder reranker"
     )
     deduplicated_count: int = Field(
         default=0,

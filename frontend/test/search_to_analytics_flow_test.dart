@@ -548,6 +548,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lexical Search').last);
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byKey(const ValueKey('single_line_input')), 'graph neural networks');
       await tester.ensureVisible(find.text('SEARCH'));
       await tester.tap(find.text('SEARCH'));
@@ -556,7 +561,7 @@ void main() {
       expect(mockApi.searchPapersCalled, isTrue);
       expect(mockApi.lastQuery, 'graph neural networks');
       expect(mockApi.lastMode, 'lexical');
-      expect(mockApi.lastTopK, 5);
+      expect(mockApi.lastTopK, 15);
       expect(mockApi.lastInputType, 'single_line');
       // Navigates directly to ResearchInsightsView, not ResultsView
       expect(find.byType(ResultsView), findsNothing);
@@ -579,7 +584,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Semantic'));
+      await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Semantic Search').last);
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byKey(const ValueKey('single_line_input')), 'transformer attention');
@@ -609,7 +616,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Hybrid'));
+      await tester.tap(find.byKey(const ValueKey('retrieval_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hybrid Search').last);
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byKey(const ValueKey('single_line_input')), 'hybrid policy search');
@@ -639,8 +648,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Federated'));
-      await tester.pumpAndSettle();
+      // Federated Search is the default method in the dropdown
+      expect(find.text('Federated Search'), findsOneWidget);
 
       await tester.enterText(find.byKey(const ValueKey('single_line_input')), 'quantum entanglement live');
       await tester.ensureVisible(find.text('SEARCH'));
@@ -650,6 +659,7 @@ void main() {
       expect(mockApi.searchFederatedCalled, isTrue);
       expect(mockApi.searchPapersCalled, isFalse);
       expect(mockApi.lastQuery, 'quantum entanglement live');
+      expect(mockApi.lastLimit, 15);
       expect(find.byType(ResultsView), findsNothing);
       expect(find.byType(ResearchInsightsView), findsOneWidget);
       expect(find.text('Federated Mode'), findsOneWidget);

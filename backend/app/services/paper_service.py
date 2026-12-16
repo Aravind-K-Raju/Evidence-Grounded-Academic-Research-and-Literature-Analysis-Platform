@@ -77,7 +77,8 @@ class PaperService:
         research_input: Union[ResearchInput, str],
         user_id: Optional[int] = None,
         top_k: int = 5,
-        mode: str = "lexical"
+        mode: str = "lexical",
+        rerank_query: Optional[str] = None,
     ) -> List[PaperSearchResult]:
         """
         Record search in user's history (safely bounded for MySQL storage),
@@ -114,7 +115,15 @@ class PaperService:
             return results
         elif mode == "hybrid":
             hybrid_service = get_hybrid_retrieval_service()
-            hybrid_results = hybrid_service.search_hybrid(db=self.db, query=processed_input, top_k=top_k)
+            if rerank_query:
+                hybrid_results = hybrid_service.search_hybrid(
+                    db=self.db,
+                    query=processed_input,
+                    top_k=top_k,
+                    rerank_query=rerank_query,
+                )
+            else:
+                hybrid_results = hybrid_service.search_hybrid(db=self.db, query=processed_input, top_k=top_k)
             results: List[PaperSearchResult] = []
             for item in hybrid_results:
                 results.append(

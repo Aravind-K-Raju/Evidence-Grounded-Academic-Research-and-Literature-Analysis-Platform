@@ -1,14 +1,51 @@
+from dataclasses import dataclass, field
 import re
 import difflib
-from typing import Optional, List, Tuple
+from typing import Optional, List, Tuple, Any
 from app.schemas.federated import FederatedPaperResult
 
 # Minimum title length to allow fuzzy title matching (prevents short generic titles like "Introduction" matching)
 MIN_TITLE_LENGTH_FOR_FUZZY_MATCH = 10
 FUZZY_TITLE_SIMILARITY_THRESHOLD = 0.95
+MIN_SELF_MATCH_TITLE_CHARS = 15
+MIN_SELF_MATCH_TITLE_WORDS = 3
 
 # Known invalid/placeholder DOI strings
 INVALID_DOI_VALUES = {"none", "null", "n/a", "na", "undefined", "unknown", ""}
+
+
+@dataclass
+class PdfSourceIdentity:
+    """Transient in-memory identity signals for excluding exact uploaded-paper self-matches."""
+
+    title: Optional[str] = None
+    alternative_titles: List[str] = field(default_factory=list)
+    doi: Optional[str] = None
+    arxiv_id: Optional[str] = None
+
+    def all_titles(self) -> List[str]:
+        """Return deduplicated candidate titles that meet conservative length constraints."""
+        seen = set()
+        titles: List[str] = []
+        for raw in [self.title, *self.alternative_titles]:
+            if not raw or not isinstance(raw, str):
+                continue
+            norm = normalize_title(raw)
+            if (
+                len(norm) >= MIN_SELF_MATCH_TITLE_CHARS
+                and len(norm.split()) >= MIN_SELF_MATCH_TITLE_WORDS
+                and norm not in seen
+            ):
+                seen.add(norm)
+                titles.append(raw.strip())
+        return titles
+
+    def has_signals(self) -> bool:
+        return bool(
+            normalize_doi(self.doi)
+            or extract_arxiv_id(self.arxiv_id)
+            or self.all_titles()
+        )
 
 
 def normalize_doi(doi: Optional[str]) -> Optional[str]:
@@ -149,6 +186,10 @@ def is_duplicate_pair(p1: FederatedPaperResult, p2: FederatedPaperResult) -> Tup
     arxiv2 = extract_arxiv_id(p2.doi) or extract_arxiv_id(p2.source_url)
     if arxiv1 and arxiv2 and arxiv1 == arxiv2:
         return True, f"arXiv ID match ({arxiv1})"
+
+    # Two distinct non-arXiv DOIs identify distinct published works
+    if doi1 and doi2 and doi1 != doi2 and not arxiv1 and not arxiv2:
+        return False, "Distinct DOIs"
 
     # 3. OpenAlex ID match
     if p1.openalex_id and p2.openalex_id and p1.openalex_id == p2.openalex_id:
@@ -291,3 +332,51 @@ def deduplicate_federated_candidates(
             merged_pool.append(live_cand)
 
     return merged_pool, duplicate_count
+
+
+def is_self_match(
+    candidate: Any,
+    identity: Optional[PdfSourceIdentity],
+) -> Tuple[bool, str]:
+    """
+    Determine whether a candidate paper matches the uploaded PDF itself using strict,
+    conservative identity checks (normalized DOI, canonical arXiv ID, or exact/strict title).
+    Never excludes papers based on shared authors, topics, keywords, or methodology.
+    """
+    if identity is None or not identity.has_signals():
+        return False, ""
+
+    if isinstance(candidate, dict):
+        cand_doi = candidate.get("doi")
+        cand_url = candidate.get("source_url") or candidate.get("url")
+        cand_ext = candidate.get("external_id")
+        cand_title = candidate.get("title")
+    else:
+        cand_doi = getattr(candidate, "doi", None)
+        cand_url = getattr(candidate, "source_url", None) or getattr(candidate, "url", None)
+        cand_ext = getattr(candidate, "external_id", None)
+        cand_title = getattr(candidate, "title", None)
+
+    # 1. Exact normalized DOI match
+    src_doi = normalize_doi(identity.doi)
+    tgt_doi = normalize_doi(cand_doi)
+    if src_doi and tgt_doi and src_doi == tgt_doi:
+        return True, f"DOI self-match ({src_doi})"
+
+    # 2. Exact canonical arXiv ID match
+    src_arxiv = extract_arxiv_id(identity.arxiv_id) or extract_arxiv_id(identity.doi)
+    tgt_arxiv = (
+        extract_arxiv_id(cand_ext)
+        or extract_arxiv_id(cand_doi)
+        or extract_arxiv_id(cand_url)
+    )
+    if src_arxiv and tgt_arxiv and src_arxiv == tgt_arxiv:
+        return True, f"arXiv ID self-match ({src_arxiv})"
+
+    # 3. Exact or strict (>= 0.95) normalized title match
+    if cand_title and isinstance(cand_title, str):
+        for src_title in identity.all_titles():
+            if are_titles_matching(src_title, cand_title):
+                return True, "Title self-match"
+
+    return False, ""

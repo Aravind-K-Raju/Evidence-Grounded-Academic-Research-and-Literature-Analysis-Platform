@@ -1,7 +1,8 @@
 from typing import Optional
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
+from app.core.config import DEFAULT_PDF_SEARCH_TOP_K, MAX_PDF_FILE_SIZE_BYTES
 from app.database.connection import get_db
 from app.models.user import User
 from app.models.paper import SearchHistory
@@ -9,6 +10,7 @@ from app.api.deps import get_current_user, get_optional_current_user
 from app.schemas.search import SearchRequest, SearchResponse
 from app.schemas.openalex import LiveSearchRequest, LiveSearchResponse
 from app.schemas.federated import FederatedSearchRequest, FederatedSearchResponse
+from app.schemas.pdf_search import PdfSearchResponse
 from app.services.paper_service import PaperService
 from app.services.openalex_service import (
     OpenAlexService,
@@ -23,6 +25,8 @@ from app.services.federated_search_service import (
     FederatedSearchError,
 )
 from app.services.input_processor import process_research_input
+from app.services.pdf_search_service import PdfSearchService
+from app.services.pdf_text_extractor import PdfTooLargeError, PdfValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -198,5 +202,67 @@ def federated_paper_search(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Internal error executing federated search: {str(e)}"
         )
+
+
+@router.post(
+    "/pdf",
+    response_model=PdfSearchResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Search research papers using an uploaded PDF as temporary query input",
+)
+async def search_by_pdf(
+    file: UploadFile = File(..., description="Machine-readable academic paper PDF"),
+    mode: str = Form("federated", description="Retrieval mode: federated, hybrid, semantic, or lexical"),
+    top_k: int = Form(DEFAULT_PDF_SEARCH_TOP_K, description="Final number of results to return"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    federated_service: FederatedSearchService = Depends(get_federated_search_service),
+):
+    """
+    Accepts an academic paper PDF as a temporary search input, extracts text in memory,
+    identifies its central research topic and research problem, and runs the requested
+    retrieval pipeline without retaining the uploaded PDF or adding it to the corpus.
+    """
+    pdf_bytes = b""
+    try:
+        chunks = []
+        total_read = 0
+        read_chunk_size = 1024 * 1024  # 1 MB bounded streaming chunks
+        while True:
+            chunk = await file.read(read_chunk_size)
+            if not chunk:
+                break
+            total_read += len(chunk)
+            if total_read > MAX_PDF_FILE_SIZE_BYTES:
+                limit_mb = round(MAX_PDF_FILE_SIZE_BYTES / (1024 * 1024), 1)
+                raise PdfTooLargeError(
+                    f"Uploaded PDF exceeds the maximum allowed size of {limit_mb} MB."
+                )
+            chunks.append(chunk)
+        pdf_bytes = b"".join(chunks)
+
+        service = PdfSearchService(db=db, federated_service=federated_service)
+        return service.search_from_pdf(
+            pdf_bytes=pdf_bytes,
+            filename=file.filename,
+            mode=mode,
+            top_k=top_k,
+            user_id=current_user.id,
+        )
+    except PdfValidationError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.message)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+    except FederatedSearchError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.message)
+    except Exception as e:
+        logger.error("Unexpected error during PDF search: %s", type(e).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute PDF-based search: {type(e).__name__}",
+        )
+    finally:
+        pdf_bytes = b""
+        await file.close()
 
 

@@ -279,7 +279,8 @@ class HybridRetrievalService:
         query: Union[ResearchInput, str],
         top_k: int = 5,
         candidate_k: Optional[int] = None,
-        rerank: bool = True
+        rerank: bool = True,
+        rerank_query: Optional[str] = None,
     ) -> List[HybridSearchResult]:
         """
         Executes end-to-end hybrid retrieval:
@@ -341,8 +342,9 @@ class HybridRetrievalService:
         # Step 7: Cross-Encoder Reranking
         candidates_to_rerank = fused_results[:rerank_pool]
         papers_to_score = [item.paper for item in candidates_to_rerank]
+        effective_rerank_query = (rerank_query or "").strip() or cleaned_query_text
         reranker_scores = self.reranker_service.rerank_pairs(
-            query=cleaned_query_text,
+            query=effective_rerank_query,
             papers=papers_to_score
         )
 
